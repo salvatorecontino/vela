@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-12-19
+
+- New `npm run bench`: sends a Cursor-shaped request (developer role, `user`,
+  `stream_options`, `max_completion_tokens`, streaming) to every configured
+  model and saves a Markdown + JSON report in `docs/experiments/results/`.
+  Reports HTTP status, visible text, time to first token, total time, tokens,
+  reasoning characters, and whether array content leaked through.
+- `npm run smoke` now uses the same request shape and fails when no visible
+  text comes back (it used to report "passed" on empty output).
+- Experiment 002 template: Cursor capability matrix.
+
 ## 0.1.1 — 2026-12-19
 
 - Flatten Mistral "content parts" responses (thinking + text arrays) into a plain

@@ -1,6 +1,6 @@
 {
   "name": "vela",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A tiny, zero-dependency model gateway that lets Cursor and other editors use Mistral (API) and local models (Ollama, vLLM) through one OpenAI-compatible endpoint.",
   "type": "module",
   "license": "MIT",
@@ -15,6 +15,7 @@
     "init": "node src/cli.js init",
     "doctor": "node src/cli.js doctor",
     "smoke": "node src/cli.js smoke",
+    "bench": "node src/cli.js bench",
     "test": "node --test test/*.test.js"
   }
 }

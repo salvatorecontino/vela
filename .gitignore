@@ -1,5 +1,5 @@
 .env
-node_modules/
 .env.*
 !.env.example
 *:Zone.Identifier
+node_modules/

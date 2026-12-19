@@ -29,6 +29,7 @@ nano .env         # paste your key into MISTRAL_API_KEY
 npm run doctor    # checks key, config, and which models your account has
 npm start         # http://127.0.0.1:8787/v1
 npm run smoke     # in another terminal: streams a test answer through Vela
+npm run bench     # tests every configured model, saves a report in docs/experiments/results/
 ```
 
 Expose it for Cursor:

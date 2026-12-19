@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { loadDotEnv, loadConfig } from './config.js';
 import { createServer } from './server.js';
+import { benchModel, toMarkdown, DEFAULT_PROMPT } from './bench.js';
 
 const [cmd = 'start', ...args] = process.argv.slice(2);
 
@@ -83,48 +84,59 @@ async function doctor() {
 }
 
 async function smoke() {
-  const model = args[0] || 'mistral-5-flash';
-  const url = `http://127.0.0.1:${port()}/v1/chat/completions`;
-  console.log(`POST ${url} model=${model} (stream)`);
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.VELA_TOKEN}` },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      max_completion_tokens: 200,
-      messages: [
-        { role: 'developer', content: 'You are a terse senior engineer.' },
-        { role: 'user', content: 'Write a one-line TypeScript function that reverses a string.' },
-      ],
-    }),
+  const model = args[0] || 'mistral-5-0-flash';
+  const baseUrl = `http://127.0.0.1:${port()}/v1`;
+  console.log(`POST ${baseUrl}/chat/completions model=${model} (stream, Cursor-like body)`);
+  const r = await benchModel({
+    baseUrl, token: process.env.VELA_TOKEN, model,
+    prompt: 'Write a one-line TypeScript function that reverses a string.',
   });
-  if (!r.ok) { console.error(`HTTP ${r.status}: ${await r.text()}`); process.exit(1); }
-  let buffer = '';
-  for await (const chunk of r.body) {
-    buffer += Buffer.from(chunk).toString('utf8');
-    let nl;
-    while ((nl = buffer.indexOf('\n')) !== -1) {
-      const lineText = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!lineText.startsWith('data:') || lineText === 'data: [DONE]') continue;
-      try {
-        const delta = JSON.parse(lineText.slice(5)).choices?.[0]?.delta?.content;
-        if (typeof delta === 'string') process.stdout.write(delta);
-        // Reasoning models may stream content as typed parts.
-        else if (Array.isArray(delta)) {
-          for (const part of delta) if (part.type === 'text' && part.text) process.stdout.write(part.text);
-        }
-      } catch { /* ignore partial lines */ }
-    }
+  if (r.ok) {
+    console.log(r.preview);
+    console.log(`\nSmoke test passed: ${r.visibleChars} visible chars, ${r.reasoningChars} reasoning chars, ${r.totalMs}ms.`);
+    return;
   }
-  console.log('\n\nSmoke test passed.');
+  console.error(`Smoke test FAILED: HTTP ${r.status ?? '-'} ${r.error ?? 'no visible text'}` +
+    (r.reasoningChars ? ` (${r.reasoningChars} reasoning chars: the model may have spent its token budget thinking)` : ''));
+  process.exit(1);
+}
+
+async function bench() {
+  const config = loadConfig();
+  const models = args.filter((a) => !a.startsWith('--'));
+  const list = models.length ? models : config.models.map((m) => m.id);
+  const promptArg = args.find((a) => a.startsWith('--prompt='));
+  const prompt = promptArg ? promptArg.slice(9) : DEFAULT_PROMPT;
+  const baseUrl = `http://127.0.0.1:${port()}/v1`;
+  const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
+
+  try { await fetch(`${baseUrl.replace(/\/v1$/, '')}/health`, { signal: AbortSignal.timeout(3000) }); }
+  catch { console.error(`Vela is not running on ${baseUrl}. Start it with "npm start" in another terminal.`); process.exit(1); }
+
+  const rows = [];
+  for (const model of list) {
+    process.stdout.write(`${model.padEnd(24)} `);
+    const r = await benchModel({ baseUrl, token: process.env.VELA_TOKEN, model, prompt });
+    rows.push(r);
+    console.log(r.ok
+      ? `OK   ${r.status}  ttft ${r.ttftMs}ms  total ${r.totalMs}ms  ${r.visibleChars} chars${r.arrayContent ? '  ARRAY CONTENT!' : ''}`
+      : `FAIL ${r.status ?? '-'}  ${r.error ?? 'no visible text'}`);
+  }
+
+  const date = new Date().toISOString().replace(/:/g, '-').slice(0, 16);
+  const dir = 'docs/experiments/results';
+  mkdirSync(dir, { recursive: true });
+  const md = toMarkdown(rows, { date, version, baseUrl, prompt });
+  writeFileSync(`${dir}/bench-${date}.md`, md);
+  writeFileSync(`${dir}/bench-${date}.json`, JSON.stringify({ date, version, prompt, rows }, null, 2));
+  console.log(`\nSaved ${dir}/bench-${date}.md and .json`);
+  process.exit(rows.every((r) => r.ok) ? 0 : 1);
 }
 
 loadDotEnv();
-const commands = { init, start, doctor, smoke };
+const commands = { init, start, doctor, smoke, bench };
 if (!commands[cmd]) {
-  console.error(`Unknown command "${cmd}". Use: init | start | doctor | smoke [model]`);
+  console.error(`Unknown command "${cmd}". Use: init | start | doctor | smoke [model] | bench [models...] [--prompt=...]`);
   process.exit(1);
 }
 await commands[cmd]();

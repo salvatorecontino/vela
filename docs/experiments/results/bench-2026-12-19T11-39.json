@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-19T11-39",
+  "version": "0.2.0",
+  "prompt": "Write a TypeScript function `slugify(text: string)` that handles Italian accents, with 3 usage examples.",
+  "rows": [
+    {
+      "model": "mistral-5-0-flash",
+      "status": 200,
+      "ok": false,
+      "ttftMs": null,
+      "totalMs": 4582,
+      "visibleChars": 0,
+      "reasoningChars": 3091,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 800,
+      "error": null,
+      "preview": ""
+    },
+    {
+      "model": "mistral-5-0-nano",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 2063,
+      "totalMs": 2132,
+      "visibleChars": 121,
+      "reasoningChars": 2791,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 800,
+      "error": null,
+      "preview": "```ts export function slugify(text: string): string { return text .normalize(\"NFD\") .replace(/[\\u0300-\\u036f]/g"
+    },
+    {
+      "model": "mistral-medium-3-5",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 258,
+      "totalMs": 1437,
+      "visibleChars": 460,
+      "reasoningChars": 0,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 164,
+      "error": null,
+      "preview": "```typescript function slugify(text: string): string { return text .normalize(\"NFD\") .replace(/[\\u0300-\\u036f]/g, \"\") .t"
+    },
+    {
+      "model": "mistral-large-4",
+      "status": 200,
+      "ok": false,
+      "ttftMs": null,
+      "totalMs": 10988,
+      "visibleChars": 0,
+      "reasoningChars": 2822,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 800,
+      "error": null,
+      "preview": ""
+    },
+    {
+      "model": "mistral-code-latest",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 261,
+      "totalMs": 1901,
+      "visibleChars": 1221,
+      "reasoningChars": 0,
+      "arrayContent": false,
+      "tokensIn": 40,
+      "tokensOut": 375,
+      "error": null,
+      "preview": "Here's a TypeScript function `slugify(text: string)` that handles Italian accents: ```typescript function slugify(text: "
+    }
+  ]
+}

@@ -231,3 +231,21 @@ test('flattens Mistral content parts in JSON responses', async () => {
   assert.equal(msg.content, 'final');
   assert.equal(msg.reasoning_content, 'hmm');
 });
+
+test('bench: Cursor-like request through Vela yields visible text and flattened content', async () => {
+  const { benchModel, toMarkdown } = await import('../src/bench.js');
+  const ok = await benchModel({ baseUrl: `${base}/v1`, token: TOKEN, model: 'reasoner' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.arrayContent, false);
+  assert.equal(ok.reasoningChars, 3);
+  assert.equal(ok.preview, 'Ciao è ok');
+
+  const fail = await benchModel({ baseUrl: `${base}/v1`, token: TOKEN, model: 'force-422' });
+  assert.equal(fail.ok, false);
+  assert.equal(fail.status, 422);
+
+  const md = toMarkdown([ok, fail], { date: 'd', version: 'v', baseUrl: 'b', prompt: 'p' });
+  assert.match(md, /`reasoner` \| 200 \| yes/);
+  assert.match(md, /`force-422` \| 422 \| \*\*no\*\*/);
+});
