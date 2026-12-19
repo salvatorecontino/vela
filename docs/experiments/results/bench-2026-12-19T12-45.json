@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-19T12-45",
+  "version": "0.2.1",
+  "prompt": "Write a TypeScript function `slugify(text: string)` that handles Italian accents, with 3 usage examples.",
+  "maxTokens": 4000,
+  "rows": [
+    {
+      "model": "mistral-5-0-flash",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 6712,
+      "totalMs": 8066,
+      "visibleChars": 647,
+      "reasoningChars": 3800,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 1211,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```ts export function slugify(text: string): string { return text .normalize('NFD') // Decompose accented characters .re"
+    },
+    {
+      "model": "mistral-5-0-nano",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 3292,
+      "totalMs": 3701,
+      "visibleChars": 457,
+      "reasoningChars": 2890,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 931,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```ts function slugify(text: string): string { return text .normalize('NFD') .replace(/[\\u0300-\\u036f]/g, '') // Remove "
+    },
+    {
+      "model": "mistral-medium-3-5",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 296,
+      "totalMs": 1527,
+      "visibleChars": 460,
+      "reasoningChars": 0,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 164,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```typescript function slugify(text: string): string { return text .normalize(\"NFD\") .replace(/[\\u0300-\\u036f]/g, \"\") .t"
+    },
+    {
+      "model": "mistral-large-4",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 7403,
+      "totalMs": 8920,
+      "visibleChars": 518,
+      "reasoningChars": 2021,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 694,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```ts function slugify(text: string): string { return text .normalize('NFD') // à -> a + combining accent .replace(/[\\u0"
+    },
+    {
+      "model": "mistral-code-latest",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 250,
+      "totalMs": 1598,
+      "visibleChars": 939,
+      "reasoningChars": 0,
+      "arrayContent": false,
+      "tokensIn": 40,
+      "tokensOut": 311,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```typescript function slugify(text: string): string { return text .toLowerCase() .replace(/[àáâãäå]/g, 'a') .replace(/["
+    }
+  ]
+}
