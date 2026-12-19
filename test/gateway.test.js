@@ -23,6 +23,18 @@ function mockUpstream(name) {
         res.writeHead(422, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ detail: 'Extra inputs are not permitted' }));
       }
+      if (body?.model === 'slow') {
+        setTimeout(() => { if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); } }, 400);
+        return;
+      }
+      if (body?.model === 'tooler' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const tc = (i, name) => ({ index: i, id: `call_${i}`, type: 'function', function: { name, arguments: '{}' } });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '', tool_calls: [tc(0, 'read_file')] } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [tc(1, 'grep_search')] } }] })}\n\n`);
+        res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`);
+        return;
+      }
       if (body?.model === 'reasoner' && body.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         const think = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: [{ type: 'thinking', thinking: [{ type: 'text', text: 'hmm' }] }] } }] })}\n\n`;
@@ -79,6 +91,8 @@ before(async () => {
       { id: 'local-coder', provider: 'ollama', model: 'qwen2.5-coder:7b' },
       { id: 'force-422', provider: 'mistral' },
       { id: 'reasoner', provider: 'mistral' },
+      { id: 'slow', provider: 'mistral' },
+      { id: 'tooler', provider: 'mistral' },
       { id: 'flash-low', provider: 'mistral', model: 'mistral-5-0-flash', params: { reasoning_effort: 'low', temperature: 0.2 } },
     ],
     routes: [{ prefix: 'devstral-', provider: 'mistral' }],
@@ -110,7 +124,7 @@ test('health needs no token', async () => {
 test('lists configured models', async () => {
   const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${TOKEN}` } });
   const ids = (await r.json()).data.map((m) => m.id);
-  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'flash-low']);
+  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'slow', 'tooler', 'flash-low']);
 });
 
 test('routes to Mistral with its key and sanitizes the OpenAI body', async () => {
@@ -258,4 +272,50 @@ test('per-model params are applied, editor values win', async () => {
   assert.equal(b.model, 'mistral-5-0-flash');
   assert.equal(b.reasoning_effort, 'low');
   assert.equal(b.temperature, 0.9);
+});
+
+test('401s are logged with the reason', async () => {
+  await post('/v1/chat/completions', { model: 'mistral-5-flash', messages: [] }, 'wrong');
+  assert.match(logs.at(-1), /401 .*rejected \(wrong token\)/);
+  await post('/v1/chat/completions', { model: 'mistral-5-flash', messages: [] }, null);
+  assert.match(logs.at(-1), /401 .*rejected \(no token\)/);
+});
+
+test('client cancellation is logged as cancelled, not 502', async () => {
+  const ac = new AbortController();
+  const p = fetch(`${base}/v1/chat/completions`, {
+    method: 'POST', signal: ac.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ model: 'slow', messages: [{ role: 'user', content: 'x' }] }),
+  }).catch(() => null);
+  setTimeout(() => ac.abort(), 50);
+  await p;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(logs.at(-1), /cancelled by client .*slow/);
+  assert.ok(!logs.some((l) => /502 slow/.test(l)));
+});
+
+test('tool calls in the response are logged by name', async () => {
+  const r = await post('/v1/chat/completions', { model: 'tooler', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  await r.text();
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.match(logs.at(-1), /tool_calls=read_file,grep_search/);
+});
+
+test('debug log names the tool results the editor sends back', async () => {
+  process.env.VELA_DEBUG = '1';
+  try {
+    await post('/v1/chat/completions', {
+      model: 'mistral-5-flash',
+      messages: [
+        { role: 'user', content: 'x' },
+        { role: 'assistant', content: null, tool_calls: [
+          { id: 'a', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+          { id: 'b', type: 'function', function: { name: 'grep_search', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 'a', content: '...' },
+        { role: 'tool', tool_call_id: 'b', content: '...' },
+      ],
+    });
+    assert.ok(logs.some((l) => /\[vela:debug\] in .*tool_results=read_file,grep_search/.test(l)));
+  } finally { delete process.env.VELA_DEBUG; }
 });

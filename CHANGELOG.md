@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 — 2026-12-19
+
+- Log rejected requests (401) with the reason (`no token` / `wrong token`).
+- Log client cancellations as `cancelled by client` instead of a misleading 502.
+- Log tool calls by name (`tool_calls=read_file,grep_search`) on responses, and
+  the tool results an editor sends back (`tool_results=…`, debug mode).
+- Config ships the low-reasoning variants for Flash, Nano and Large 4.
+- Experiment 002: Phase 1 results and findings.
+
 ## 0.2.1 — 2026-12-19
 
 - Per-model `params` in `vela.config.json`, merged into the upstream request

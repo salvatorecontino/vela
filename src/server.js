@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { timingSafeEqual } from 'node:crypto';
 import { resolveModel } from './config.js';
 import { adaptRequest } from './dialects.js';
-import { createSseNormalizer, normalizeJsonBody } from './normalize.js';
+import { createSseNormalizer, normalizeJsonBody, createToolCallScanner, toolResultsInRequest } from './normalize.js';
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024; // images can be large
 
@@ -73,6 +73,8 @@ export function createServer(config, opts = {}) {
     }
 
     if (token && !tokenMatches(req.headers.authorization, token)) {
+      const sent = /^Bearer\s+/i.test(req.headers.authorization || '') ? 'wrong token' : 'no token';
+      log(`[vela] 401 ${req.method} ${path} rejected (${sent}): put VELA_TOKEN in the editor's API key field`);
       return openAiError(res, 401, 'Invalid or missing gateway token. Put VELA_TOKEN in your editor\'s API key field.', 'authentication_error');
     }
 
@@ -99,7 +101,9 @@ export function createServer(config, opts = {}) {
     const debug = process.env.VELA_DEBUG === '1';
     if (debug) {
       const roles = Array.isArray(body.messages) ? body.messages.map((m) => m.role).join(',') : '-';
-      log(`[vela:debug] in model=${body.model} keys=${Object.keys(body).join(',')} roles=${roles} tools=${body.tools?.length ?? 0}`);
+      const results = toolResultsInRequest(body.messages);
+      log(`[vela:debug] in model=${body.model} keys=${Object.keys(body).join(',')} roles=${roles} tools=${body.tools?.length ?? 0}` +
+        (results.length ? ` tool_results=${results.join(',')}` : ''));
     }
 
     const target = resolveModel(config, body.model);
@@ -137,6 +141,10 @@ export function createServer(config, opts = {}) {
         signal: controller.signal,
       });
     } catch (err) {
+      if (controller.signal.aborted) {
+        log(`[vela] cancelled by client | ${body.model} -> ${providerName}/${target.model} | ${Date.now() - started}ms (before first byte)`);
+        return;
+      }
       log(`[vela] 502 ${body.model} -> ${providerName}/${target.model}: ${err.message}`);
       return openAiError(res, 502, `Could not reach provider "${providerName}" at ${provider.baseUrl}: ${err.message}`, 'server_error');
     }
@@ -149,15 +157,20 @@ export function createServer(config, opts = {}) {
     res.writeHead(upstream.status, outHeaders);
 
     let tail = '';
-    const finish = () => {
+    let finished = false;
+    const scanner = createToolCallScanner();
+    const finish = (cancelled = false) => {
+      if (finished) return;
+      finished = true;
       const usage = extractUsage(tail);
       const parts = [
-        `[vela] ${upstream.status}`,
+        cancelled ? `[vela] cancelled by client (${upstream.status})` : `[vela] ${upstream.status}`,
         `${body.model} -> ${providerName}/${target.model}`,
         body.stream ? 'stream' : 'json',
         `${Date.now() - started}ms`,
       ];
       if (usage) parts.push(`tokens in=${usage.in} out=${usage.out}`);
+      if (scanner.names.length) parts.push(`tool_calls=${scanner.names.join(',')}`);
       if (dropped.length) parts.push(`dropped=${dropped.join(',')}`);
       if (upstream.status >= 400) parts.push(`error=${tail.slice(0, 300).replace(/\s+/g, ' ')}`);
       log(parts.join(' | '));
@@ -178,6 +191,7 @@ export function createServer(config, opts = {}) {
     stream.on('data', (chunk) => {
       const text = decoder.decode(chunk, { stream: true });
       tail = (tail + text).slice(-8192);
+      if (body.stream) scanner.push(text);
       if (debug && !sampled && body.stream) {
         const first = text.split('\n').find((l) => l.startsWith('data: {') && l.includes('"content"'));
         if (first) { sampled = true; log(`[vela:debug] first chunk ${first.slice(0, 400)}`); }
@@ -193,6 +207,7 @@ export function createServer(config, opts = {}) {
         res.end(sse.flush());
         if (sse.changed) dropped.push('(flattened content parts)');
       } else if (normalize) {
+        scanner.finishJson(jsonBuffer + rest);
         const out = normalizeJsonBody(jsonBuffer + rest);
         if (out.changed) dropped.push('(flattened content parts)');
         res.end(out.text);
@@ -202,7 +217,8 @@ export function createServer(config, opts = {}) {
       finish();
     });
     stream.on('error', (err) => {
-      if (err.name !== 'AbortError') log(`[vela] stream error: ${err.message}`);
+      if (controller.signal.aborted) finish(true);
+      else log(`[vela] stream error: ${err.message}`);
       res.destroy(err);
     });
   });

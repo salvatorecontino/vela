@@ -1,10 +1,10 @@
 # Experiment 002: Mistral models in Cursor — capability matrix
 
 - **Date:** 2026-12-
-- **Vela:** 0.2.0
+- **Vela:** 0.2.1 (Phase 0–1), 0.2.2 (Phase 2)
 - **Editor:** Cursor (Ask mode, custom OpenAI key + base URL through Vela)
 - **Repo used for context:** `vela` itself
-- **Status:** planned
+- **Status:** Phase 0 and Phase 1 done; Phase 2 next
 
 ## Phase 0 — gateway only (no Cursor)
 
@@ -52,17 +52,51 @@ test. `bench` uses 800 tokens and reports reasoning characters separately.
 
 ## Phase 1 — Cursor compatibility
 
-Same prompt for every model, Ask mode:
+Same prompt for every model, Ask mode, **one new chat per model**:
 
 > Scrivi una funzione TypeScript `slugify(text: string)` che gestisca accenti italiani, con 3 esempi d'uso.
 
-| Model | Reaches Vela (log line) | HTTP | Visible in Cursor | Streams progressively | Cursor error (if any) |
-|---|---|---|---|---|---|
-| `mistral-5-0-flash` | | | | | |
-| `mistral-5-0-nano` | | | | | |
-| `mistral-medium-3-5` | | | | | |
-| `mistral-large-4` | | | | | |
-| `mistral-code-latest` | | | | | |
+Low-reasoning variants are defined in `vela.config.json` with
+`params: { reasoning_effort: "low" }` (Mistral 5 Flash accepts `low`, `high`,
+`max`; there is no "off").
+
+| Model | Time in Cursor | Requests | Tokens in/out | Tools used | Quality | Notes |
+|---|---|---|---|---|---|---|
+| `mistral-5-0-flash-low` | 4.8 s | 1 | 13,873 / 569 | no | **5/5** | NFD; apostrophes become `-`; well-chosen examples |
+| `mistral-5-0-flash` | ~22 s | 2 | 13,866 / 564 → 13,984 / 1,058 | yes, 2 | 5/5 | same quality as low, ~4–5× slower; prefixed "DONE", ended with "Nessun file modificato" |
+| `mistral-5-0-nano-low` | ~3.9 s | 2 | 13,868 / 191 → 13,934 / 634 | yes, 2 | 4.5/5 | fastest; correct code, examples don't exercise apostrophes |
+| `mistral-large-4-low` | 7.1 s | 1 | 14,287 / 448 | no | 4/5 | NFD, but apostrophes removed (`dell'arte` → `dellarte`); French word "gérer" in Italian text |
+| `mistral-code-latest` | 5.1 s | 1 | 14,630 / 753 | no | 3/5 | manual 26-entry accent map; apostrophes removed (`un'app` → `unapp`); examples honest |
+| `mistral-medium-3-5` | 7.1 s | 1 | 14,648 / 632 | no | **2/5** | manual accent replacement; **2 of 3 example outputs are false** (claims `l-estate`, code gives `lestate`) |
+
+All example outputs were checked by hand against the code.
+
+### What Cursor shows while waiting
+
+Cursor shows its own label, "Planning next moves", once per round trip. It does
+not display the model's reasoning. Full-reasoning Flash showed it twice (tool
+round + answer).
+
+### Findings
+
+1. **Low reasoning is the sweet spot for everyday questions.** Flash low matched
+   full Flash on quality at roughly a fifth of the wait.
+2. **Tool calling works through Vela.** Mistral 5 models called Cursor's tools
+   (two per turn) even in Ask mode, and Cursor executed them and sent the
+   results back. Tool names were not logged in 0.2.1; 0.2.2 logs them.
+3. **Mistral 5 sometimes leaks agent-style status text** ("DONE",
+   "Nessun file modificato") — seen three times, always after a tool round.
+   Likely the model following Cursor's agent-oriented system prompt.
+4. **Medium 3.5 stated example outputs its own code does not produce.** The
+   most dangerous failure mode seen so far: plausible, confident, wrong.
+5. **One shared chat contaminates results.** A first run in a single chat let
+   later models see (and copy) earlier answers; those runs were discarded.
+   Check the `roles=` field in the debug log: a fresh chat starts with
+   `system,user,user` (sometimes a third `user`).
+6. **Hidden costs:** every Cursor message carries ~14k input tokens; automatic
+   features (e.g. "next steps" after reacting to a message) send extra requests.
+
+Caveat: one prompt, one run per model. These are indications, not verdicts.
 
 ## Phase 2 — real tasks
 
