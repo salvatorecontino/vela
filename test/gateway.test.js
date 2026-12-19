@@ -1,0 +1,233 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { validateConfig } from '../src/config.js';
+import { createServer } from '../src/server.js';
+
+const TOKEN = 'test-token';
+const calls = [];
+let mistral, ollama, gateway, base;
+
+function listen(server) {
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+}
+
+function mockUpstream(name) {
+  return http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : null;
+      calls.push({ name, url: req.url, auth: req.headers.authorization, body });
+      if (body?.model === 'force-422') {
+        res.writeHead(422, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ detail: 'Extra inputs are not permitted' }));
+      }
+      if (body?.model === 'reasoner' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const think = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: [{ type: 'thinking', thinking: [{ type: 'text', text: 'hmm' }] }] } }] })}\n\n`;
+        const answer = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: [{ type: 'text', text: 'Ciao è ok' }] } }] })}\n\n`;
+        // split the second event mid-line (and mid multibyte char) to test buffering
+        const buf = Buffer.from(answer);
+        res.write(think);
+        res.write(buf.subarray(0, 50));
+        setTimeout(() => { res.write(buf.subarray(50)); res.end('data: [DONE]\n\n'); }, 10);
+        return;
+      }
+      if (body?.model === 'reasoner') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: [
+          { type: 'thinking', thinking: [{ type: 'text', text: 'hmm' }] }, { type: 'text', text: 'final' }] } }] }));
+      }
+      if (body?.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const chunks = ['Hel', 'lo'];
+        chunks.forEach((c, i) => {
+          setTimeout(() => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`), i * 10);
+        });
+        setTimeout(() => {
+          res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 2 } })}\n\n`);
+          res.end('data: [DONE]\n\n');
+        }, 40);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'x', object: 'chat.completion', model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: `from ${name}` }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 5, completion_tokens: 3 },
+      }));
+    });
+  });
+}
+
+const logs = [];
+
+before(async () => {
+  mistral = mockUpstream('mistral');
+  ollama = mockUpstream('ollama');
+  const mPort = await listen(mistral);
+  const oPort = await listen(ollama);
+  process.env.TEST_MISTRAL_KEY = 'sk-mistral-test';
+  const config = validateConfig({
+    providers: {
+      mistral: { baseUrl: `http://127.0.0.1:${mPort}/v1/`, apiKeyEnv: 'TEST_MISTRAL_KEY', dialect: 'mistral' },
+      ollama: { baseUrl: `http://127.0.0.1:${oPort}/v1`, dialect: 'openai' },
+    },
+    models: [
+      { id: 'mistral-5-flash', provider: 'mistral', model: 'mistral-5-0-flash' },
+      { id: 'local-coder', provider: 'ollama', model: 'qwen2.5-coder:7b' },
+      { id: 'force-422', provider: 'mistral' },
+      { id: 'reasoner', provider: 'mistral' },
+    ],
+    routes: [{ prefix: 'devstral-', provider: 'mistral' }],
+  });
+  gateway = createServer(config, { token: TOKEN, log: (l) => logs.push(l) });
+  base = `http://127.0.0.1:${await listen(gateway)}`;
+});
+
+after(() => { gateway.close(); mistral.close(); ollama.close(); });
+
+const post = (path, body, token = TOKEN) => fetch(`${base}${path}`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  body: JSON.stringify(body),
+});
+
+test('rejects requests without the gateway token', async () => {
+  const r = await post('/v1/chat/completions', { model: 'mistral-5-flash', messages: [] }, null);
+  assert.equal(r.status, 401);
+  const r2 = await post('/v1/chat/completions', { model: 'mistral-5-flash', messages: [] }, 'wrong');
+  assert.equal(r2.status, 401);
+});
+
+test('health needs no token', async () => {
+  const r = await fetch(`${base}/health`);
+  assert.equal(r.status, 200);
+});
+
+test('lists configured models', async () => {
+  const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const ids = (await r.json()).data.map((m) => m.id);
+  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner']);
+});
+
+test('routes to Mistral with its key and sanitizes the OpenAI body', async () => {
+  calls.length = 0;
+  const r = await post('/v1/chat/completions', {
+    model: 'mistral-5-flash',
+    max_completion_tokens: 100,
+    seed: 7,
+    stream_options: { include_usage: true },
+    store: false,
+    user: 'cursor-user',
+    reasoning_effort: 'high',
+    tool_choice: 'required',
+    messages: [
+      { role: 'developer', content: 'be terse' },
+      { role: 'user', content: 'hi', name: 'sal' },
+      { role: 'assistant', content: null, refusal: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'f', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'a', name: 'f', content: '{}' },
+    ],
+  });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).choices[0].message.content, 'from mistral');
+
+  const call = calls.at(-1);
+  assert.equal(call.name, 'mistral');
+  assert.equal(call.url, '/v1/chat/completions');
+  assert.equal(call.auth, 'Bearer sk-mistral-test');
+  assert.equal(call.body.model, 'mistral-5-0-flash');
+  assert.equal(call.body.max_tokens, 100);
+  assert.equal(call.body.random_seed, 7);
+  assert.equal(call.body.reasoning_effort, 'high');
+  assert.equal(call.body.tool_choice, 'required');
+  for (const k of ['max_completion_tokens', 'seed', 'stream_options', 'store', 'user']) {
+    assert.equal(k in call.body, false, `${k} should be dropped`);
+  }
+  const [sys, usr, asst, tool] = call.body.messages;
+  assert.equal(sys.role, 'system');
+  assert.equal('name' in usr, false);
+  assert.equal(asst.content, '');
+  assert.equal('refusal' in asst, false);
+  assert.equal(tool.name, 'f');
+  assert.match(logs.at(-1), /dropped=stream_options,store,user/);
+  assert.match(logs.at(-1), /tokens in=5 out=3/);
+});
+
+test('also works without the /v1 prefix', async () => {
+  const r = await post('/chat/completions', { model: 'mistral-5-flash', messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(r.status, 200);
+});
+
+test('prefix routes pass the model name through', async () => {
+  calls.length = 0;
+  await post('/v1/chat/completions', { model: 'devstral-small-latest', messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(calls.at(-1).name, 'mistral');
+  assert.equal(calls.at(-1).body.model, 'devstral-small-latest');
+});
+
+test('openai dialect (Ollama) is forwarded untouched, without auth', async () => {
+  calls.length = 0;
+  const body = { model: 'ollama/llama3.2:3b', stream_options: { include_usage: true }, messages: [{ role: 'developer', content: 'x' }] };
+  const r = await post('/v1/chat/completions', body);
+  assert.equal(r.status, 200);
+  const call = calls.at(-1);
+  assert.equal(call.name, 'ollama');
+  assert.equal(call.auth, undefined);
+  assert.equal(call.body.model, 'llama3.2:3b');
+  assert.deepEqual(call.body.stream_options, { include_usage: true });
+  assert.equal(call.body.messages[0].role, 'developer');
+});
+
+test('unknown models get a clear OpenAI-style 404', async () => {
+  const r = await post('/v1/chat/completions', { model: 'gpt-5.6-luna', messages: [] });
+  assert.equal(r.status, 404);
+  const err = (await r.json()).error;
+  assert.equal(err.code, 'model_not_found');
+  assert.match(err.message, /Override OpenAI Base URL/);
+});
+
+test('streams SSE through intact and logs usage', async () => {
+  const r = await post('/v1/chat/completions', { model: 'mistral-5-flash', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/event-stream/);
+  const text = await r.text();
+  const content = text.split('\n').filter((l) => l.startsWith('data: {'))
+    .map((l) => JSON.parse(l.slice(6)).choices[0]?.delta?.content ?? '').join('');
+  assert.equal(content, 'Hello');
+  assert.ok(text.trim().endsWith('data: [DONE]'));
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.match(logs.at(-1), /stream .*tokens in=12 out=2/);
+});
+
+test('upstream errors keep their status', async () => {
+  const r = await post('/v1/chat/completions', { model: 'force-422', messages: [] });
+  assert.equal(r.status, 422);
+  assert.match(logs.at(-1), /error=.*Extra inputs/);
+});
+
+test('invalid JSON is a 400', async () => {
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: '{nope',
+  });
+  assert.equal(r.status, 400);
+});
+
+test('flattens Mistral content parts in streams (thinking -> reasoning_content)', async () => {
+  const r = await post('/v1/chat/completions', { model: 'reasoner', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  const events = (await r.text()).split('\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)));
+  const deltas = events.map((e) => e.choices[0].delta);
+  assert.ok(deltas.every((d) => typeof d.content === 'string'));
+  assert.equal(deltas.map((d) => d.content).join(''), 'Ciao è ok');
+  assert.equal(deltas[0].reasoning_content, 'hmm');
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.match(logs.at(-1), /flattened content parts/);
+});
+
+test('flattens Mistral content parts in JSON responses', async () => {
+  const r = await post('/v1/chat/completions', { model: 'reasoner', messages: [{ role: 'user', content: 'x' }] });
+  const msg = (await r.json()).choices[0].message;
+  assert.equal(msg.content, 'final');
+  assert.equal(msg.reasoning_content, 'hmm');
+});

@@ -1,0 +1,29 @@
+{
+  "providers": {
+    "mistral": {
+      "baseUrl": "https://api.mistral.ai/v1",
+      "apiKeyEnv": "MISTRAL_API_KEY",
+      "dialect": "mistral"
+    },
+    "ollama": {
+      "baseUrl": "http://localhost:11434/v1",
+      "dialect": "openai"
+    }
+  },
+  "models": [
+    { "id": "mistral-5-0-flash", "provider": "mistral", "model": "mistral-5-0-flash" },
+    { "id": "mistral-5-0-nano", "provider": "mistral", "model": "mistral-5-0-nano" },
+    { "id": "mistral-medium-3-5", "provider": "mistral", "model": "mistral-medium-3-5" },
+    { "id": "mistral-large-4", "provider": "mistral", "model": "mistral-large-4" },
+    { "id": "mistral-code-latest", "provider": "mistral", "model": "mistral-code-latest" }
+  ],
+  "routes": [
+    { "prefix": "mistral-", "provider": "mistral" },
+    { "prefix": "magistral-", "provider": "mistral" },
+    { "prefix": "ministral-", "provider": "mistral" },
+    { "prefix": "codestral-", "provider": "mistral" },
+    { "prefix": "devstral-", "provider": "mistral" },
+    { "prefix": "zai-glm-", "provider": "mistral" },
+    { "prefix": "deepseek-", "provider": "mistral" }
+  ]
+}
