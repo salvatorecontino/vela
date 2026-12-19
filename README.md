@@ -61,7 +61,10 @@ OpenAI-family model, so turn it off to go back to Cursor's built-in models.
 `vela.config.json`:
 
 - `providers`: `baseUrl`, optional `apiKeyEnv`, and `dialect` (`mistral` or `openai`).
-- `models`: exposed `id` → `provider` + upstream `model`.
+- `models`: exposed `id` → `provider` + upstream `model`, plus optional
+  `params` merged into every request for that model (values sent by the
+  editor win). Use it to expose variants, e.g. a low-reasoning Flash:
+  `{ "id": "flash-fast", "provider": "mistral", "model": "mistral-5-0-flash", "params": { "reasoning_effort": "low" } }`.
 - `routes`: prefix rules; any model starting with `prefix` is passed through
   to that provider unchanged.
 - You can also call `provider/model` directly, e.g. `ollama/qwen2.5-coder:7b`.

@@ -79,6 +79,7 @@ before(async () => {
       { id: 'local-coder', provider: 'ollama', model: 'qwen2.5-coder:7b' },
       { id: 'force-422', provider: 'mistral' },
       { id: 'reasoner', provider: 'mistral' },
+      { id: 'flash-low', provider: 'mistral', model: 'mistral-5-0-flash', params: { reasoning_effort: 'low', temperature: 0.2 } },
     ],
     routes: [{ prefix: 'devstral-', provider: 'mistral' }],
   });
@@ -109,7 +110,7 @@ test('health needs no token', async () => {
 test('lists configured models', async () => {
   const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${TOKEN}` } });
   const ids = (await r.json()).data.map((m) => m.id);
-  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner']);
+  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'flash-low']);
 });
 
 test('routes to Mistral with its key and sanitizes the OpenAI body', async () => {
@@ -248,4 +249,13 @@ test('bench: Cursor-like request through Vela yields visible text and flattened 
   const md = toMarkdown([ok, fail], { date: 'd', version: 'v', baseUrl: 'b', prompt: 'p' });
   assert.match(md, /`reasoner` \| 200 \| yes/);
   assert.match(md, /`force-422` \| 422 \| \*\*no\*\*/);
+});
+
+test('per-model params are applied, editor values win', async () => {
+  calls.length = 0;
+  await post('/v1/chat/completions', { model: 'flash-low', temperature: 0.9, messages: [{ role: 'user', content: 'x' }] });
+  const b = calls.at(-1).body;
+  assert.equal(b.model, 'mistral-5-0-flash');
+  assert.equal(b.reasoning_effort, 'low');
+  assert.equal(b.temperature, 0.9);
 });

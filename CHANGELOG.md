@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-19
+
+- Per-model `params` in `vela.config.json`, merged into the upstream request
+  (editor values win). Lets you expose variants such as a low-reasoning Flash.
+- `bench` records `finish_reason`, prints output tokens and reasoning size, and
+  accepts `--max-tokens=N`.
+- Experiment 002: Phase 0 results and findings (Mistral 5 and Large 4 spend
+  the whole 800-token budget reasoning).
+
 ## 0.2.0 — 2026-12-19
 
 - New `npm run bench`: sends a Cursor-shaped request (developer role, `user`,

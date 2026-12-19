@@ -63,7 +63,7 @@ export function resolveModel(config, requested) {
 
   const exact = config.models.find((m) => m.id === requested);
   if (exact) {
-    return { providerName: exact.provider, provider: config.providers[exact.provider], model: exact.model };
+    return { providerName: exact.provider, provider: config.providers[exact.provider], model: exact.model, params: exact.params };
   }
 
   const slash = requested.indexOf('/');

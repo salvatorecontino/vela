@@ -17,8 +17,25 @@ npm run bench
 Results are saved automatically in `docs/experiments/results/bench-<date>.md`.
 Link the file here and note anything surprising.
 
-- Results: `results/bench-….md`
-- Notes:
+- Results: [`results/bench-2026-12-19T11-39.md`](results/bench-2026-12-19T11-39.md) (800 max output tokens)
+
+| Model | Visible text | Output tokens | Reasoning chars | Verdict |
+|---|---|---|---|---|
+| `mistral-5-0-flash` | **no** | 800/800 | 3091 | budget spent reasoning |
+| `mistral-5-0-nano` | truncated (121 chars) | 800/800 | 2791 | budget spent reasoning |
+| `mistral-medium-3-5` | yes (460 chars) | 164 | 0 | answers directly, fast (TTFT 258 ms) |
+| `mistral-large-4` | **no** | 800/800 | 2822 | budget spent reasoning, 11 s |
+| `mistral-code-latest` | yes (1221 chars) | 375 | 0 | answers directly, most complete |
+
+Findings:
+
+- Mistral 5 Flash/Nano and Large 4 reason by default, even for a trivial
+  function (~2.8–3.1k reasoning characters before any visible text).
+- Medium 3.5 and Mistral Code answer without reasoning by default.
+- Same prompt costs 52 input tokens here vs ~14k from Cursor: the difference is
+  Cursor's context and tool definitions.
+- Next: test lower `reasoning_effort` per model (Vela 0.2.1 `params`) and rerun
+  with a larger budget (`npm run bench -- --max-tokens=4000`).
 
 ### Early run (2026-12-19, `npm run smoke`, 0.1.1)
 

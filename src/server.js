@@ -113,7 +113,8 @@ export function createServer(config, opts = {}) {
     }
 
     const { provider, providerName } = target;
-    const { body: upstreamBody, dropped } = adaptRequest(provider.dialect, { ...body, model: target.model });
+    // Per-model defaults from config (e.g. reasoning_effort); values sent by the editor win.
+    const { body: upstreamBody, dropped } = adaptRequest(provider.dialect, { ...(target.params || {}), ...body, model: target.model });
 
     const headers = { 'content-type': 'application/json', accept: body.stream ? 'text/event-stream' : 'application/json' };
     if (provider.apiKeyEnv) {

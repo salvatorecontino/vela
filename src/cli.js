@@ -107,6 +107,8 @@ async function bench() {
   const list = models.length ? models : config.models.map((m) => m.id);
   const promptArg = args.find((a) => a.startsWith('--prompt='));
   const prompt = promptArg ? promptArg.slice(9) : DEFAULT_PROMPT;
+  const maxArg = args.find((a) => a.startsWith('--max-tokens='));
+  const maxTokens = maxArg ? Number(maxArg.slice(13)) : 800;
   const baseUrl = `http://127.0.0.1:${port()}/v1`;
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 
@@ -116,19 +118,20 @@ async function bench() {
   const rows = [];
   for (const model of list) {
     process.stdout.write(`${model.padEnd(24)} `);
-    const r = await benchModel({ baseUrl, token: process.env.VELA_TOKEN, model, prompt });
+    const r = await benchModel({ baseUrl, token: process.env.VELA_TOKEN, model, prompt, maxTokens });
     rows.push(r);
+    const extra = `out ${r.tokensOut ?? '?'}/${maxTokens} tok  reasoning ${r.reasoningChars} chars  finish ${r.finishReason ?? '?'}`;
     console.log(r.ok
-      ? `OK   ${r.status}  ttft ${r.ttftMs}ms  total ${r.totalMs}ms  ${r.visibleChars} chars${r.arrayContent ? '  ARRAY CONTENT!' : ''}`
-      : `FAIL ${r.status ?? '-'}  ${r.error ?? 'no visible text'}`);
+      ? `OK   ${r.status}  ttft ${r.ttftMs}ms  total ${r.totalMs}ms  ${r.visibleChars} chars  ${extra}${r.arrayContent ? '  ARRAY CONTENT!' : ''}`
+      : `FAIL ${r.status ?? '-'}  ${r.error ?? 'no visible text'}  ${extra}`);
   }
 
   const date = new Date().toISOString().replace(/:/g, '-').slice(0, 16);
   const dir = 'docs/experiments/results';
   mkdirSync(dir, { recursive: true });
-  const md = toMarkdown(rows, { date, version, baseUrl, prompt });
+  const md = toMarkdown(rows, { date, version, baseUrl, prompt, maxTokens });
   writeFileSync(`${dir}/bench-${date}.md`, md);
-  writeFileSync(`${dir}/bench-${date}.json`, JSON.stringify({ date, version, prompt, rows }, null, 2));
+  writeFileSync(`${dir}/bench-${date}.json`, JSON.stringify({ date, version, prompt, maxTokens, rows }, null, 2));
   console.log(`\nSaved ${dir}/bench-${date}.md and .json`);
   process.exit(rows.every((r) => r.ok) ? 0 : 1);
 }
@@ -136,7 +139,7 @@ async function bench() {
 loadDotEnv();
 const commands = { init, start, doctor, smoke, bench };
 if (!commands[cmd]) {
-  console.error(`Unknown command "${cmd}". Use: init | start | doctor | smoke [model] | bench [models...] [--prompt=...]`);
+  console.error(`Unknown command "${cmd}". Use: init | start | doctor | smoke [model] | bench [models...] [--prompt=...] [--max-tokens=N]`);
   process.exit(1);
 }
 await commands[cmd]();

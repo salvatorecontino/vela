@@ -7,13 +7,13 @@ export const DEFAULT_PROMPT =
   'Write a TypeScript function `slugify(text: string)` that handles Italian accents, with 3 usage examples.';
 
 /** Body shaped like the requests Cursor sends (OpenAI-only fields included on purpose). */
-export function cursorLikeBody(model, prompt) {
+export function cursorLikeBody(model, prompt, maxTokens = 800) {
   return {
     model,
     stream: true,
     user: 'vela-bench',
     stream_options: { include_usage: true },
-    max_completion_tokens: 800,
+    max_completion_tokens: maxTokens,
     messages: [
       { role: 'developer', content: 'You are a concise senior engineer. Answer with code first.' },
       { role: 'user', content: prompt },
@@ -32,11 +32,11 @@ function textOf(delta) {
 /**
  * @returns {Promise<object>} one result row
  */
-export async function benchModel({ baseUrl, token, model, prompt = DEFAULT_PROMPT, timeoutMs = 120000 }) {
+export async function benchModel({ baseUrl, token, model, prompt = DEFAULT_PROMPT, maxTokens = 800, timeoutMs = 120000 }) {
   const row = {
     model, status: null, ok: false, ttftMs: null, totalMs: null,
     visibleChars: 0, reasoningChars: 0, arrayContent: false,
-    tokensIn: null, tokensOut: null, error: null, preview: '',
+    tokensIn: null, tokensOut: null, finishReason: null, error: null, preview: '',
   };
   const started = Date.now();
   let res;
@@ -44,7 +44,7 @@ export async function benchModel({ baseUrl, token, model, prompt = DEFAULT_PROMP
     res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify(cursorLikeBody(model, prompt)),
+      body: JSON.stringify(cursorLikeBody(model, prompt, maxTokens)),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -75,6 +75,7 @@ export async function benchModel({ baseUrl, token, model, prompt = DEFAULT_PROMP
         row.tokensIn = data.usage.prompt_tokens ?? row.tokensIn;
         row.tokensOut = data.usage.completion_tokens ?? row.tokensOut;
       }
+      if (data.choices?.[0]?.finish_reason) row.finishReason = data.choices[0].finish_reason;
       const delta = data.choices?.[0]?.delta;
       if (!delta) continue;
       if (Array.isArray(delta.content)) row.arrayContent = true;
@@ -98,15 +99,16 @@ export function toMarkdown(rows, meta) {
     `- Vela: ${meta.version}`,
     `- Gateway: ${meta.baseUrl}`,
     `- Prompt: ${meta.prompt}`,
+    `- Max output tokens: ${meta.maxTokens ?? 800}`,
     '- Request shape: Cursor-like (developer role, `user`, `stream_options`, `max_completion_tokens`, streaming)',
     '',
-    '| Model | HTTP | Visible text | TTFT | Total | Tokens in/out | Reasoning chars | Array content | Error / preview |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Model | HTTP | Visible text | TTFT | Total | Tokens in/out | Finish | Reasoning chars | Array content | Error / preview |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const r of rows) {
     const tok = r.tokensIn != null ? `${r.tokensIn}/${r.tokensOut}` : '—';
     const note = r.error ? `**${r.error}**` : r.preview.replace(/\|/g, '\\|');
-    lines.push(`| \`${r.model}\` | ${r.status ?? '—'} | ${r.ok ? 'yes' : '**no**'} (${r.visibleChars}) | ${r.ttftMs ?? '—'} ms | ${r.totalMs} ms | ${tok} | ${r.reasoningChars} | ${r.arrayContent ? 'yes (not flattened!)' : 'no'} | ${note} |`);
+    lines.push(`| \`${r.model}\` | ${r.status ?? '—'} | ${r.ok ? 'yes' : '**no**'} (${r.visibleChars}) | ${r.ttftMs ?? '—'} ms | ${r.totalMs} ms | ${tok} | ${r.finishReason ?? '—'} | ${r.reasoningChars} | ${r.arrayContent ? 'yes (not flattened!)' : 'no'} | ${note} |`);
   }
   lines.push('', 'Visible text = what an editor like Cursor would display. "Array content" should always be "no" when going through Vela.', '');
   return lines.join('\n');
