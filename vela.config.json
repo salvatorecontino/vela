@@ -11,19 +11,84 @@
     }
   },
   "models": [
-    { "id": "mistral-5-0-flash", "provider": "mistral", "model": "mistral-5-0-flash" },
-    { "id": "mistral-5-0-nano", "provider": "mistral", "model": "mistral-5-0-nano" },
-    { "id": "mistral-medium-3-5", "provider": "mistral", "model": "mistral-medium-3-5" },
-    { "id": "mistral-large-4", "provider": "mistral", "model": "mistral-large-4" },
-    { "id": "mistral-code-latest", "provider": "mistral", "model": "mistral-code-latest" }
+    {
+      "id": "mistral-5-0-flash",
+      "provider": "mistral",
+      "model": "mistral-5-0-flash"
+    },
+    {
+      "id": "mistral-5-0-nano",
+      "provider": "mistral",
+      "model": "mistral-5-0-nano"
+    },
+    {
+      "id": "mistral-medium-3-5",
+      "provider": "mistral",
+      "model": "mistral-medium-3-5"
+    },
+    {
+      "id": "mistral-large-4",
+      "provider": "mistral",
+      "model": "mistral-large-4"
+    },
+    {
+      "id": "mistral-code-latest",
+      "provider": "mistral",
+      "model": "mistral-code-latest"
+    },
+    {
+      "id": "mistral-5-0-flash-low",
+      "provider": "mistral",
+      "model": "mistral-5-0-flash",
+      "params": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "mistral-5-0-nano-low",
+      "provider": "mistral",
+      "model": "mistral-5-0-nano",
+      "params": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "mistral-large-4-low",
+      "provider": "mistral",
+      "model": "mistral-large-4",
+      "params": {
+        "reasoning_effort": "low"
+      }
+    }
   ],
   "routes": [
-    { "prefix": "mistral-", "provider": "mistral" },
-    { "prefix": "magistral-", "provider": "mistral" },
-    { "prefix": "ministral-", "provider": "mistral" },
-    { "prefix": "codestral-", "provider": "mistral" },
-    { "prefix": "devstral-", "provider": "mistral" },
-    { "prefix": "zai-glm-", "provider": "mistral" },
-    { "prefix": "deepseek-", "provider": "mistral" }
+    {
+      "prefix": "mistral-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "magistral-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "ministral-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "codestral-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "devstral-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "zai-glm-",
+      "provider": "mistral"
+    },
+    {
+      "prefix": "deepseek-",
+      "provider": "mistral"
+    }
   ]
 }

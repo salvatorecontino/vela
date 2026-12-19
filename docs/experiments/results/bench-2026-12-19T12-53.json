@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-19T12-53",
+  "version": "0.2.1",
+  "prompt": "Write a TypeScript function `slugify(text: string)` that handles Italian accents, with 3 usage examples.",
+  "maxTokens": 4000,
+  "rows": [
+    {
+      "model": "mistral-5-0-flash",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 7456,
+      "totalMs": 10322,
+      "visibleChars": 716,
+      "reasoningChars": 2198,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 829,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```ts export function slugify(text: string): string { return text .normalize(\"NFD\") // Split accented letters into base "
+    },
+    {
+      "model": "mistral-5-0-flash-low",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 2948,
+      "totalMs": 3911,
+      "visibleChars": 589,
+      "reasoningChars": 1345,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 565,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```ts function slugify(text: string): string { return text .normalize(\"NFD\") // Separate Italian accents from their base"
+    },
+    {
+      "model": "mistral-5-0-nano-low",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 1636,
+      "totalMs": 2016,
+      "visibleChars": 599,
+      "reasoningChars": 1234,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 538,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```typescript export function slugify(text: string): string { return text .normalize(\"NFD\") .replace(/[\\u0300-\\u036f]/g,"
+    },
+    {
+      "model": "mistral-large-4-low",
+      "status": 200,
+      "ok": true,
+      "ttftMs": 2601,
+      "totalMs": 4860,
+      "visibleChars": 839,
+      "reasoningChars": 300,
+      "arrayContent": false,
+      "tokensIn": 52,
+      "tokensOut": 321,
+      "finishReason": "stop",
+      "error": null,
+      "preview": "```typescript function slugify(text: string): string { return text .normalize(\"NFD\") // split accented chars into base +"
+    }
+  ]
+}
