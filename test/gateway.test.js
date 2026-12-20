@@ -34,6 +34,14 @@ function mockUpstream(name) {
         setTimeout(() => res.socket.destroy(), 20);
         return;
       }
+      if (body?.model === 'early-close' && body.stream) {
+        // finish_reason arrives, then the provider is slow to send usage and [DONE].
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'done' }, finish_reason: 'stop' }] })}\n\n`);
+        const t = setTimeout(() => res.end('data: [DONE]\n\n'), 2000);
+        res.on('close', () => clearTimeout(t));
+        return;
+      }
       if (body?.model === 'drip' && body.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         let n = 0;
@@ -133,6 +141,7 @@ before(async () => {
       { id: 'force-422', provider: 'mistral' },
       { id: 'reasoner', provider: 'mistral' },
       { id: 'slow', provider: 'mistral' },
+      { id: 'early-close', provider: 'mistral' },
       { id: 'tooler', provider: 'mistral' },
       { id: 'drip', provider: 'mistral' },
       { id: 'stall', provider: 'mistral' },
@@ -171,7 +180,7 @@ test('health needs no token', async () => {
 test('lists configured models', async () => {
   const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${TOKEN}` } });
   const ids = (await r.json()).data.map((m) => m.id);
-  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'slow', 'tooler', 'drip', 'stall', 'broken', 'statusy', 'plain-status', 'flash-low']);
+  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'slow', 'early-close', 'tooler', 'drip', 'stall', 'broken', 'statusy', 'plain-status', 'flash-low']);
 });
 
 test('routes to Mistral with its key and sanitizes the OpenAI body', async () => {
@@ -465,4 +474,22 @@ test('0.2.3: normal text that merely contains DONE is left alone', async () => {
   const content = (await r.text()).split('\n').filter((l) => l.startsWith('data: {'))
     .map((l) => JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
   assert.equal(content, 'Il DONE del giorno');
+});
+
+test('0.2.5: closing after finish_reason (VS Code) is a normal end, not a cancel', async () => {
+  const ac = new AbortController();
+  const res = await fetch(`${base}/v1/chat/completions`, {
+    method: 'POST', signal: ac.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ model: 'early-close', stream: true, messages: [{ role: 'user', content: 'x' }] }),
+  });
+  const reader = res.body.getReader();
+  let text = '';
+  while (!text.includes('finish_reason')) text += new TextDecoder().decode((await reader.read()).value);
+  ac.abort();
+  await new Promise((r) => setTimeout(r, 150));
+  const line = logs.findLast((l) => /early-close/.test(l));
+  assert.match(line, /^\[vela\] 200 \| early-close/);
+  assert.match(line, /client closed after finish/);
+  assert.ok(!/cancelled/.test(line));
 });

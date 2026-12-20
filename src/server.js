@@ -153,6 +153,7 @@ export function createServer(config, opts = {}) {
     const route = `${body.model} -> ${providerName}/${target.model}`;
     const controller = new AbortController();
     let cancelled = false;   // the editor went away
+    let sawFinish = false;   // a finish_reason already reached the editor
     let timedOut = null;     // 'headers' | 'idle'
     let stream = null;
 
@@ -215,12 +216,16 @@ export function createServer(config, opts = {}) {
       clearTimeout(idleTimer);
       const usage = extractUsage(tail);
       let head = `[vela] ${upstream.status}`;
-      if (cancelled) head = `[vela] cancelled by client (${upstream.status})`;
+      // VS Code closes the connection as soon as it sees finish_reason, before
+      // Mistral's trailing usage chunk and [DONE]. That is a normal end.
+      const closedAfterFinish = cancelled && sawFinish;
+      if (cancelled && !closedAfterFinish) head = `[vela] cancelled by client (${upstream.status})`;
       else if (streamError) head = `[vela] ${upstream.status} interrupted`;
       const parts = [head, route, body.stream ? 'stream' : 'json', `${Date.now() - started}ms`];
       if (usage) parts.push(`tokens in=${usage.in} out=${usage.out}`);
       if (scanner.summary) parts.push(`tool_calls=${scanner.summary}`);
       if (dropped.length) parts.push(`dropped=${dropped.join(',')}`);
+      if (closedAfterFinish) parts.push('client closed after finish');
       if (streamError) parts.push(`error=${streamError}`);
       else if (upstream.status >= 400) parts.push(`error=${tail.slice(0, 300).replace(/\s+/g, ' ')}`);
       log(parts.join(' | '));
@@ -266,7 +271,10 @@ export function createServer(config, opts = {}) {
       armIdle();
       const text = decoder.decode(chunk, { stream: true });
       tail = (tail + text).slice(-8192);
-      if (body.stream) scanner.push(text);
+      if (body.stream) {
+        scanner.push(text);
+        if (!sawFinish && /"finish_reason"\s*:\s*"/.test(text)) sawFinish = true;
+      }
       if (debug && !sampled && body.stream) {
         const first = text.split('\n').find((l) => l.startsWith('data: {') && l.includes('"content"'));
         if (first) { sampled = true; log(`[vela:debug] first chunk ${first.slice(0, 400)}`); }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5 — 2026-12-20
+
+- VS Code closes the stream as soon as it receives `finish_reason`, before
+  Mistral's trailing chunks. Vela logged those complete answers as
+  `cancelled by client`; they are now logged as a normal `200` with
+  `client closed after finish`.
+
 ## 0.2.4 — 2026-12-20
 
 - VS Code (Copilot Chat, Custom Endpoint) works through Vela: the Mistral

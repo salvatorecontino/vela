@@ -1,7 +1,7 @@
 # Experiment 003: VS Code vs Cursor through Vela
 
 - **Date:** 2026-12-20 →
-- **Vela:** 0.2.4
+- **Vela:** 0.2.4 (0.2.5 from T2 on)
 - **Editors:** VS Code 1.151.1 + GitHub Copilot Chat (built-in), Custom
   Endpoint provider, no Copilot plan; Cursor (Ask mode) for comparison
 - **Repo used for context:** `vela` itself, opened in a WSL window
@@ -98,12 +98,34 @@ tools used, language slips, status tags.
 
 | Test | Flash low (VS Code) | Nano low (VS Code) | Flash low (Cursor, 002) | Nano low (Cursor, 002) |
 |---|---|---|---|---|
-| T1 | | | 5 | 5 |
+| T1 | 4.5 | | 5 | 5 |
 | T2 | | | 5 | 5 |
 | T3 | | | 5 | 5 |
 | T4 | | | 3 | 4 |
 | T5 | | | 5 | – |
 | T6 | | | n/a | n/a |
+
+### Notes per run
+
+- **T1, Flash low (2026-12-20)** — 4.5/5. Planned 4 todos, installed
+  `typescript`, `vitest`, `@types/node`, ran `tsc --init`, wrote
+  `src/debounce.ts` (typed `this`, args and return; `cancel`, `flush`),
+  `test/debounce.test.ts` (fake timers, 3 tests), `tsconfig.json`,
+  `vitest.config.ts`. First test run failed because Vitest picked up the
+  `node:test` files; it diagnosed this, added `vitest.config.ts` and re-ran
+  until green. Verified independently: 3/3 Vitest tests pass, `tsc --strict`
+  clean, existing 27 tests untouched. Minus 0.5: it changed `npm test` to
+  `node --test … && vitest run`, so the zero-dependency project's main test
+  command now needs dev dependencies; it rewrote the generated `tsconfig.json`
+  instead of editing it. 3 approvals (npm install, tsc --init, package.json).
+- Cost of T1: 13 requests, 22 steps, 1 min 25 s, **~329k input tokens**
+  (21–29k per request, 57 tools each), ~5.1k output. Cursor's T1 used ~42k
+  input but only wrote code in the chat; here the model installed, ran and
+  fixed. Most of the input is a repeated prefix, so the provider cache should
+  absorb most of it (to confirm in the next usage export).
+- 5 of 13 requests were logged as `cancelled by client` although the answer
+  was complete: VS Code closes the stream as soon as it sees `finish_reason`.
+  Fixed in Vela 0.2.5 (logged as `200 … client closed after finish`).
 
 ## Decision rule
 

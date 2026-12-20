@@ -1,6 +1,6 @@
 {
   "name": "vela",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "A tiny, zero-dependency model gateway that lets Cursor and other editors use Mistral (API) and local models (Ollama, vLLM) through one OpenAI-compatible endpoint.",
   "type": "module",
   "license": "MIT",
