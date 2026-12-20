@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.6 — 2026-12-20
+
+Four bugs found by Mistral models in experiment 003, each with a regression
+test that fails on 0.2.5.
+
+- A slow editor no longer gets a healthy answer cut with a false
+  "no data from provider": the idle timer stops while the stream is paused for
+  backpressure and restarts on `drain` (found by Nano in T5).
+- A provider `end` that races a socket already destroyed is logged as
+  `cancelled by client`, not `200` (found by Flash in T5).
+- `finish_reason` split across two chunks is still detected, so VS Code
+  closing after the answer is not logged as a cancel (found by Flash in T2).
+- Mistral parameters from the current API docs now pass through: `min_tokens`,
+  `repetition_penalty`, `service_tier`, `top_k`, `top_logprobs`,
+  `prompt_logprobs`, `top_prompt_logprobs`, `watermarking`.
+- New `createHandler(config, opts)` export (the handler behind `createServer`).
+- README: VS Code setup (Agent mode, no tunnel). Experiment 003 results.
+
 ## 0.2.5 — 2026-12-20
 
 - VS Code closes the stream as soon as it receives `finish_reason`, before

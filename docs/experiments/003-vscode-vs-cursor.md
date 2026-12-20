@@ -1,14 +1,14 @@
 # Experiment 003: VS Code vs Cursor through Vela
 
 - **Date:** 2026-12-20 →
-- **Vela:** 0.2.4 (0.2.5 from T2 on)
+- **Vela:** 0.2.4 (0.2.5 from T2 on); fixes shipped in 0.2.6
 - **Editors:** VS Code 1.151.1 + GitHub Copilot Chat (built-in), Custom
   Endpoint provider, no Copilot plan; Cursor (Ask mode) for comparison
 - **Repo used for context:** `vela` itself, opened in a WSL window
 - **Models:** `mistral-5-0-flash-low`, `mistral-5-0-nano-low`
 - **Question:** is a VS Code extension worth building, or does VS Code already
   do what Cursor cannot (Agent mode with a custom key)?
-- **Status:** setup done; Parts A and B to run
+- **Status:** Part B complete (Flash low T1–T6, Nano low T4–T5); Part A not run
 
 ## Setup (VS Code)
 
@@ -98,12 +98,34 @@ tools used, language slips, status tags.
 
 | Test | Flash low (VS Code) | Nano low (VS Code) | Flash low (Cursor, 002) | Nano low (Cursor, 002) |
 |---|---|---|---|---|
-| T1 | 4.5 | | 5 | 5 |
-| T2 | | | 5 | 5 |
-| T3 | | | 5 | 5 |
-| T4 | | | 3 | 4 |
-| T5 | | | 5 | – |
-| T6 | | | n/a | n/a |
+| T1 | 4.5 | – | 5 | 5 |
+| T2 | 4.5 | – | 5 | 5 |
+| T3 | 5 | – | 5 | 5 |
+| T4 | 4.5 | 4.5 | 3 | 4 |
+| T5 | 4.5 | 4.5 | 5 | – |
+| T6 | 5 | – | n/a | n/a |
+| **Avg** | **4.7** | 4.5 | 4.6 | 4.7 |
+
+Nano was run only on the two hardest tasks (T4, T5) to keep the cost down.
+Cursor scores are for answers in chat; VS Code scores are for changes the model
+made, ran and verified itself.
+
+### Cost and speed
+
+| Run | Requests | Time | Input tokens | Output tokens |
+|---|---|---|---|---|
+| T1 Flash | 13 | 1 min 25 s | ~329k | ~5.1k |
+| T2 Flash (Ask, file attached) | 1 | 38 s | ~7.6k | ~2.4k |
+| T3 Flash | 3 | ~11 s | ~88k | ~0.9k |
+| T4 Flash | 14 | ~3 min | ~682k | ~8k |
+| T4 Nano | 20 | ~2 min | ~1.04M | ~7.5k |
+| T5 Flash | 33 | ~6.5 min | ~1.54M | ~29k |
+| T5 Nano | 50 | ~9.5 min | ~2.93M | ~37k |
+| T6 Flash | 3 | ~15 s | ~65k | ~0.4k |
+
+Every Agent request resends the system prompt, 57 tool definitions and the
+whole conversation (21k tokens at the start, up to 80k by the end). Web pages
+fetched by the model stay in the context for every later request.
 
 ### Notes per run
 
@@ -127,6 +149,46 @@ tools used, language slips, status tags.
   was complete: VS Code closes the stream as soon as it sees `finish_reason`.
   Fixed in Vela 0.2.5 (logged as `200 … client closed after finish`).
 
+- **T2, Flash low** — 4.5/5. In **Ask** mode VS Code sends `tools=0`, so the
+  model cannot read files: first attempt answered "paste the file". With the
+  file attached: accurate description; two real, minor weak points
+  (`sawFinish` tested per chunk; unbounded buffer for non-stream responses).
+  Considered ~30 hypotheses in its reasoning and correctly rejected the false
+  ones. Minus 0.5 for foreign words ("separately", "produire", "mogą być").
+  Lesson: use Agent (with "don't change files") for questions about the repo.
+- **T3, Flash low** — 5/5. grep, then read `server.js`, `config.js`, tests,
+  `cli.js`; all line references exact except `/health` (off by 2). Explained
+  both tokens (gateway vs provider) and the empty-token case.
+- **T4, Flash low** — 4.5/5. Read the code, ran `git status`, fetched the
+  Mistral docs, noticed the first pages were empty and fetched the chat
+  endpoint page. Correctly refused to forward `logit_bias` (not in Mistral's
+  API; verified by us) and explained why with the source. Added a test.
+  Minus 0.5: 7 edits, one it called redundant itself, and a no-op line left in.
+- **T4, Nano low** — 4.5/5. Verified even more: docs **and** the official
+  `mistralai/client-python` repository on GitHub. Then asked a real design
+  question (discard explicitly / forward / leave as is). Cleanest code of the
+  experiment: one `MISTRAL_UNSUPPORTED` set, one line in the loop, existing
+  test extended. Minus 0.5: wrote "dialecto" (Spanish) throughout.
+- **T5, Flash low** — 4.5/5. Found a real, rare race: the socket can be
+  destroyed before the response's `close` listener runs, and a queued upstream
+  `end` then logs the disconnect as `200`. Wrote a deterministic test and
+  **checked that it fails on the original code**. Minus 0.5: the test
+  monkey-patched `http.createServer`; three test approaches, 8 edits.
+- **T5, Nano low** — 4.5/5. Found **the most serious bug of the experiment**:
+  while the stream is paused for backpressure, the idle timer keeps running, so
+  an editor that reads slowly for longer than the idle timeout gets a healthy
+  answer cut with a false "no data from provider". Proved it with a TCP client
+  that never reads, fixed it, and checked the test fails on the original code.
+  Minus 0.5: 50 requests, abandoned and re-adopted the hypothesis, read git
+  history and branches, mixed languages ("força", "La verification
+  précédente", "riaktivato").
+- **T6, Flash low** — 5/5. Read `package.json`, ran `npm test`, reported
+  28/28 correctly. VS Code asked approval before the command.
+- Mistral 5 models never used dangerous commands. Every `npm install`, file
+  outside the workspace, web fetch and fetched-page content needed approval;
+  the models asked for read-only git commands (`status`, `log`, `branch`) on
+  their own.
+
 ## Decision rule
 
 - VS Code Agent scores ≥ Cursor Ask on T1–T5 → Vela's pitch becomes "Mistral
@@ -138,4 +200,45 @@ tools used, language slips, status tags.
 
 ## Findings
 
-_To write after Parts A and B._
+1. **VS Code does what Cursor cannot.** With a custom key, Cursor gives Mistral
+   models only Ask/Plan; VS Code's Custom Endpoint gives them full Agent mode
+   (edit files, run commands, fetch docs) with no tunnel. Quality is the same
+   or better (Flash 4.7 vs 4.6), and the work is verified, not suggested.
+2. **The price is tokens and time.** Agent tasks cost 5–30× the input tokens of
+   the same question in Cursor Ask (T5 Nano: ~2.9M) and take minutes. The
+   prefix repeats, so the provider cache should absorb most of it: to confirm
+   with the next Mistral usage export.
+3. **Flash low is the default pick.** Faster and more focused. Nano is cheaper
+   per token and can be sharper (best T4 code, best T5 bug) but wanders more
+   and mixes languages more often.
+4. **Both models verify before acting** when the task is ambiguous: reading
+   docs, checking the official client, reproducing bugs, proving that a
+   regression test fails on the old code. This is the most surprising result.
+5. **Language mixing persists** (Spanish, French, Polish, Portuguese words in
+   Italian answers). Not fixable by a gateway; a system prompt is worth testing.
+6. **Setup friction is real but one-time:** Custom Endpoint dialog, manual
+   `chatLanguageModels.json`, and the **Local** harness, because the Copilot
+   harness refuses BYOK models in WSL windows even with
+   `chat.agentHost.byokModels.enabled`. VS Code plans to remove the Local
+   harness: the main risk.
+7. **The models found 4 real Vela bugs**, all fixed in 0.2.6 with regression
+   tests that fail on 0.2.5: backpressure vs idle timeout (Nano T5), close/end
+   race (Flash T5), `finish_reason` split across chunks (Flash T2), 8 Mistral
+   parameters missing from the allowlist (found while checking T4).
+
+## Recommendation
+
+Following the decision rule (VS Code Agent ≥ Cursor Ask):
+
+- **Now:** a VS Code guide (done in the README), not an extension. The setup is
+  a one-time JSON file; an extension would add maintenance for little gain.
+- **Publish** with the measured pitch: "Mistral 5 as a full coding agent in VS
+  Code, no tunnel, with a public lab notebook" — the experiments are the
+  differentiator.
+- **Build an extension only if** the Local harness is removed or the Copilot
+  harness keeps refusing BYOK models: then a Language Model Chat Provider
+  extension is the way to keep Mistral available.
+- **Next experiments:** cache share from the usage export; a "reply only in
+  Italian" system prompt against language mixing; Part A in Cursor if needed.
+
+Caveat: one run per model × task.

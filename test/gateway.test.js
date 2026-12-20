@@ -2,7 +2,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { validateConfig } from '../src/config.js';
-import { createServer } from '../src/server.js';
+import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import { createServer, createHandler } from '../src/server.js';
 
 const TOKEN = 'test-token';
 const calls = [];
@@ -492,4 +494,123 @@ test('0.2.5: closing after finish_reason (VS Code) is a normal end, not a cancel
   assert.match(line, /^\[vela\] 200 \| early-close/);
   assert.match(line, /client closed after finish/);
   assert.ok(!/cancelled/.test(line));
+});
+
+// ---- 0.2.6 -------------------------------------------------------------
+
+const sse = (obj) => `data: ${JSON.stringify(obj)}\n\n`;
+const upstreamResponse = (body) => ({ status: 200, ok: true, headers: new Headers({ 'content-type': 'text/event-stream' }), body });
+
+test('0.2.6: Mistral parameters from the current docs pass through', async () => {
+  calls.length = 0;
+  await post('/v1/chat/completions', {
+    model: 'mistral-5-flash', top_k: 40, min_tokens: 5, repetition_penalty: 1.1, service_tier: 'standard',
+    messages: [{ role: 'user', content: 'x' }],
+  });
+  const b = calls.at(-1).body;
+  assert.equal(b.top_k, 40);
+  assert.equal(b.min_tokens, 5);
+  assert.equal(b.repetition_penalty, 1.1);
+  assert.equal(b.service_tier, 'standard');
+});
+
+test('0.2.6: a slow editor (backpressure) does not trigger the idle timeout', async () => {
+  const lines = [];
+  let pulls = 0;
+  const g = createServer(testConfig, {
+    token: TOKEN, log: (l) => lines.push(l), streamIdleTimeoutMs: 40,
+    fetchImpl: async () => upstreamResponse(new ReadableStream({
+      pull(c) {
+        if (++pulls > 2000) return c.close();
+        c.enqueue(new TextEncoder().encode(sse({ choices: [{ index: 0, delta: { content: 'x'.repeat(65536) } }] })));
+      },
+    })),
+  });
+  const port = await listen(g);
+  const socket = net.connect(port, '127.0.0.1');
+  try {
+    await new Promise((r) => socket.once('connect', r));
+    socket.pause(); // never read: the gateway's writes fill up and it must pause the provider
+    const body = JSON.stringify({ model: 'mistral-5-flash', stream: true, messages: [] });
+    socket.write(`POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${TOKEN}\r\n` +
+      `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.ok(pulls > 1, 'provider produced data');
+    assert.ok(pulls < 2000, 'provider was paused');
+    assert.ok(!lines.some((l) => /interrupted|no data from provider/.test(l)), lines.join('\n'));
+  } finally {
+    socket.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    g.close();
+  }
+  assert.match(lines.at(-1), /cancelled by client/);
+});
+
+test('0.2.6: provider end racing a dead socket is logged as cancelled, not 200', async () => {
+  const lines = [];
+  let upstream;
+  const handler = createHandler(testConfig, {
+    token: TOKEN, log: (l) => lines.push(l),
+    fetchImpl: async () => upstreamResponse(new ReadableStream({
+      start(c) { upstream = c; c.enqueue(new TextEncoder().encode(sse({ choices: [{ index: 0, delta: { content: 'hi' } }] }))); },
+    })),
+  });
+  const req = Object.assign(new EventEmitter(), {
+    method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  const res = Object.assign(new EventEmitter(), {
+    destroyed: false, writableEnded: false, writableFinished: false, headersSent: false,
+    writeHead() { this.headersSent = true; },
+    write() { return true; },
+    end() { this.writableEnded = true; this.writableFinished = true; },
+    destroy() { this.destroyed = true; },
+  });
+  handler(req, res);
+  req.emit('data', Buffer.from(JSON.stringify({ model: 'mistral-5-flash', stream: true, messages: [] })));
+  req.emit('end');
+  for (let i = 0; i < 100 && !res.headersSent; i++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
+  // The socket dies first, the provider ends next, the response 'close' arrives last.
+  res.destroyed = true;
+  upstream.close();
+  for (let i = 0; i < 20 && lines.length === 0; i++) await new Promise((r) => setImmediate(r));
+  res.emit('close');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], /cancelled by client/);
+});
+
+test('0.2.6: finish_reason split across chunks still counts as a normal end', async () => {
+  const lines = [];
+  const g = createServer(testConfig, {
+    token: TOKEN, log: (l) => lines.push(l),
+    fetchImpl: async () => {
+      let t;
+      return upstreamResponse(new ReadableStream({
+        async start(c) {
+          const enc = new TextEncoder();
+          c.enqueue(enc.encode('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_'));
+          await new Promise((r) => setTimeout(r, 30));
+          c.enqueue(enc.encode('reason":"stop"}]}\n\n'));
+          t = setTimeout(() => c.close(), 2000);
+        },
+        cancel() { clearTimeout(t); },
+      }));
+    },
+  });
+  const port = await listen(g);
+  const ac = new AbortController();
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST', signal: ac.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ model: 'mistral-5-flash', stream: true, messages: [] }),
+  });
+  const reader = r.body.getReader();
+  let text = '';
+  while (!text.includes('finish_reason')) text += new TextDecoder().decode((await reader.read()).value);
+  ac.abort();
+  await new Promise((res) => setTimeout(res, 150));
+  g.close();
+  assert.match(lines.at(-1), /^\[vela\] 200 \|/);
+  assert.match(lines.at(-1), /client closed after finish/);
 });

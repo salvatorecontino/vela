@@ -61,20 +61,25 @@ function extractUsage(text) {
  * @param {number} [opts.streamIdleTimeoutMs] max silence mid-stream (default 120s, env VELA_STREAM_IDLE_TIMEOUT_MS)
  */
 export function createServer(config, opts = {}) {
+  return http.createServer(createHandler(config, opts));
+}
+
+/** The request handler behind createServer, usable with any (req, res) pair. */
+export function createHandler(config, opts = {}) {
   const log = opts.log ?? ((line) => console.log(line));
   const fetchImpl = opts.fetchImpl ?? fetch;
   const token = opts.token;
   const upstreamTimeoutMs = opts.upstreamTimeoutMs ?? Number(process.env.VELA_UPSTREAM_TIMEOUT_MS || 120000);
   const streamIdleTimeoutMs = opts.streamIdleTimeoutMs ?? Number(process.env.VELA_STREAM_IDLE_TIMEOUT_MS || 120000);
 
-  return http.createServer((req, res) => {
+  return (req, res) => {
     handle(req, res).catch((err) => {
       // Never let one bad request take the whole gateway down.
       log(`[vela] 500 internal error: ${err?.stack || err}`);
       if (!res.headersSent) openAiError(res, 500, 'Internal gateway error', 'server_error');
       else if (!res.destroyed) res.destroy();
     });
-  });
+  };
 
   async function handle(req, res) {
     const started = Date.now();
@@ -209,9 +214,13 @@ export function createServer(config, opts = {}) {
     let finished = false;
     let streamError = null;
     let idleTimer = null;
+    let backpressured = false;
     const scanner = createToolCallScanner();
     const finish = () => {
       if (finished) return;
+      // The socket can be destroyed before the response's 'close' listener
+      // runs; a queued upstream 'end' must not log that disconnect as a success.
+      if (!cancelled && !streamError && res.destroyed && !res.writableFinished) cancelled = true;
       finished = true;
       clearTimeout(idleTimer);
       const usage = extractUsage(tail);
@@ -236,13 +245,20 @@ export function createServer(config, opts = {}) {
     const write = (data) => {
       if (!data || !live()) return;
       if (!res.write(data) && stream && !stream.isPaused()) {
+        // The editor is slow, not the provider: stop the idle timer while paused.
+        backpressured = true;
+        clearTimeout(idleTimer);
         stream.pause();
-        res.once('drain', () => { if (live()) stream.resume(); });
+        res.once('drain', () => {
+          backpressured = false;
+          if (live()) { stream.resume(); armIdle(); }
+        });
       }
     };
 
     const armIdle = () => {
       clearTimeout(idleTimer);
+      if (!live() || backpressured) return;
       idleTimer = setTimeout(() => {
         timedOut = 'idle';
         stream?.destroy(new Error(`no data from provider for ${Math.round(streamIdleTimeoutMs / 1000)}s`));
@@ -273,7 +289,8 @@ export function createServer(config, opts = {}) {
       tail = (tail + text).slice(-8192);
       if (body.stream) {
         scanner.push(text);
-        if (!sawFinish && /"finish_reason"\s*:\s*"/.test(text)) sawFinish = true;
+        // Search the recent tail, not just this chunk: the marker can be split across chunks.
+        if (!sawFinish && /"finish_reason"\s*:\s*"/.test(tail.slice(-(text.length + 64)))) sawFinish = true;
       }
       if (debug && !sampled && body.stream) {
         const first = text.split('\n').find((l) => l.startsWith('data: {') && l.includes('"content"'));

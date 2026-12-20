@@ -1,7 +1,7 @@
 # Vela
 
-A tiny, zero-dependency gateway that lets **Cursor** (and other editors with an
-OpenAI-compatible "custom base URL" setting) chat with **Mistral** models and
+A tiny, zero-dependency gateway that lets **VS Code**, **Cursor** and other
+editors with an OpenAI-compatible endpoint setting use **Mistral** models and
 **local models** (Ollama, vLLM) through a single endpoint.
 
 Why it exists:
@@ -38,6 +38,47 @@ Expose it for Cursor:
 cloudflared tunnel --url http://localhost:8787
 # copy the https://<random>.trycloudflare.com URL it prints
 ```
+
+## VS Code setup (Agent mode, no tunnel)
+
+Needs VS Code 1.122+ with the built-in GitHub Copilot Chat. No Copilot plan or
+GitHub sign-in is required for your own models.
+
+1. Command Palette → **Chat: Manage Language Models** → **Add Models** →
+   **Custom Endpoint**. Name `Vela`, API key = your `VELA_TOKEN`, API type
+   **Chat Completions**. ("Add Models" stays grey until Copilot Chat has
+   finished activating.)
+2. In the `chatLanguageModels.json` that opens, add the models (keep the
+   generated `apiKey` reference):
+
+```json
+[
+  {
+    "name": "Vela",
+    "vendor": "customendpoint",
+    "apiKey": "${input:chat.lm.secret.<generated>}",
+    "apiType": "chat-completions",
+    "models": [
+      { "id": "mistral-5-0-flash-low", "name": "Mistral 5 Flash (low) · Vela",
+        "url": "http://localhost:8787/v1", "toolCalling": true, "vision": false,
+        "maxInputTokens": 128000, "maxOutputTokens": 16000 },
+      { "id": "mistral-5-0-nano-low", "name": "Mistral 5 Nano (low) · Vela",
+        "url": "http://localhost:8787/v1", "toolCalling": true, "vision": false,
+        "maxInputTokens": 128000, "maxOutputTokens": 16000 }
+    ]
+  }
+]
+```
+
+3. In the chat, switch the harness (bottom-left) from **Copilot** to **Local**,
+   pick a Vela model and use **Agent** mode.
+
+Notes: VS Code runs on your machine, so `localhost` works without a tunnel
+(also from a WSL window). In **Ask** mode VS Code gives the model no tools:
+attach files, or use Agent and say "don't change files". In a WSL window the
+Copilot harness refuses custom models even with
+`"chat.agentHost.byokModels.enabled": true`. Agent requests are large (21–80k
+input tokens each); see [experiment 003](docs/experiments/003-vscode-vs-cursor.md).
 
 ## Cursor setup
 

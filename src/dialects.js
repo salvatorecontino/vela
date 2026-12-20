@@ -9,6 +9,9 @@ const MISTRAL_ALLOWED = new Set([
   'random_seed', 'response_format', 'tools', 'tool_choice', 'presence_penalty',
   'frequency_penalty', 'n', 'prediction', 'parallel_tool_calls', 'prompt_mode',
   'safe_prompt', 'reasoning_effort', 'prompt_cache_key', 'guardrails', 'logprobs',
+  // Listed on docs.mistral.ai/api/endpoint/chat (checked 2026-12-20).
+  'min_tokens', 'repetition_penalty', 'service_tier', 'top_k', 'top_logprobs',
+  'prompt_logprobs', 'top_prompt_logprobs', 'watermarking',
 ]);
 
 const MISTRAL_MESSAGE_KEYS = new Set(['role', 'content', 'tool_calls', 'tool_call_id', 'name', 'prefix']);
