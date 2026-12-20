@@ -1,10 +1,11 @@
-# Experiment 004: Mistral Vibe (CLI and desktop app) on the same tasks
+# Experiment 004: Mistral Vibe (CLI, desktop app, editor extension) on the same tasks
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20 (extension runs: 2026-12-21)
 - **Vela:** 0.2.7 (not in the path for Vibe; used again for the VS Code re-run)
 - **Tools:** Mistral Vibe CLI 3.2.7 in WSL (API key from `~/.vibe/.env`, mode
   "accept edits", every command approved once); Mistral desktop app, **Code**
-  tab, local session on Windows; VS Code + Vela for one control run
+  tab, local session on Windows; Mistral Vibe extension in Cursor (WSL window);
+  VS Code + Vela for one control run
 - **Models:** Mistral 5 Flash (Preview), thinking **low**; Mistral 5 Nano
   (Preview), thinking **low**
 - **Question:** how does Mistral's own coding agent compare with VS Code +
@@ -32,13 +33,15 @@ show the intended harness and model.
 
 ## Scores
 
-| Test | Vibe CLI, Flash low | Vibe CLI, Nano low | Desktop app, Flash low | VS Code + Vela, Flash low (003) |
-|---|---|---|---|---|
-| T1 debounce + 3 Vitest tests | **5** | – | **5** | 4.5 |
-| T3 where is the token checked | 4.5 | – | – | 5 |
-| T4 `logit_bias` | 2 | 2 (blind) | 1.5 (blind) | 4.5 in 003, **2 blind** |
-| T5 concurrency bug | 4.5 | – | – | 4.5 |
-| T6 run the tests | 5 | – | 5 | 5 |
+| Test | Vibe CLI, Flash low | Vibe CLI, Nano low | Desktop app, Flash low | Extension in Cursor, Flash | VS Code + Vela, Flash low (003) |
+|---|---|---|---|---|---|
+| T1 debounce + 3 Vitest tests | **5** | – | **5** | **5** (blind) | 4.5 |
+| T3 where is the token checked | 4.5 | – | – | – | 5 |
+| T4 `logit_bias` | 2 | 2 (blind) | 1.5 (blind) | – | 4.5 in 003, **2 blind** |
+| T5 concurrency bug | 4.5 | – | – | – | 4.5 |
+| T6 run the tests | 5 | – | 5 | 5 (blind) | 5 |
+
+The extension's thinking level was not visible; the model was Mistral 5 Flash.
 
 T1, T3, T5 and T6 in the CLI ran in the full repo (with the notebook). The CLI
 did not read `docs/experiments` in T1, T3, T4 or T6; for T5 this was not
@@ -124,6 +127,24 @@ are actually charged is not visible in the export.
   installed it as a dev dependency, 3/3 tests pass. Verified independently:
   3/3, `tsc --strict` clean.
 
+- **Extension setup** — the model menu first showed only Mistral Medium 3.5 and
+  Large 4. Picking Medium 3.5 failed with "Unknown model: mistral-medium-3.5.
+  Available: deepseek-v4-1-flash-1017, mistral-5-0-flash, mistral-5-0-nano,
+  mistral-large-4-0, zai-glm-5-3, zai-glm-5-3-flash" (the CLI's list); after
+  that error the menu refreshed and showed Mistral 5 Flash and Nano. The CLI
+  commands `/model` and `/config` do not exist in the extension.
+- **Extension T6, Flash** — 5/5. Looked for `AGENTS.md` inside the project only
+  (`find . -maxdepth 3`), ran `npm test`: 32/32.
+- **Extension T1, Flash** — 5/5, the best T1 of the lab. Kept a todo list,
+  checked the exact parent paths for `AGENTS.md` (`/AGENTS.md`, `/home/…`, up to
+  the project's parent) instead of `find ..`, wrote `src/debounce.ts` with a
+  `this` typed as `ThisParameterType<T>` and a `cancel()`, and 3 tests. Ran
+  Vitest through `npx` **without adding it to `package.json`**, type-checked the
+  module, ran the 32 existing tests and `git diff --check`. Verified
+  independently: 3/3, `tsc --strict` clean on module and tests, a wrong argument
+  type is rejected. Its reasoning again assumed "hidden tests", as in most Vibe
+  runs.
+
 ## Findings
 
 1. **The lab notebook contaminated the tests.** The notebook lives in the repo
@@ -149,20 +170,33 @@ are actually charged is not visible in the export.
    Folders under `\\wsl.localhost\…` are refused ("This folder is nested inside
    another repository and could not be resolved") although no parent folder is
    a repository; a copy on `C:` works.
-6. **Both Vibe front ends look outside the project.** At the start of a task
-   the agent runs `find .. -name AGENTS.md`: in the CLI it listed sibling
-   repositories, in the app it scanned the whole Windows home folder (and
+6. **Looking for `AGENTS.md` above the project is normal; `find ..` is not.**
+   Reading `AGENTS.md` files from parent folders is how the AGENTS.md
+   convention works, and the extension does it well: it checks the exact
+   parent paths. The CLI and the desktop app sometimes ran `find .. -name
+   AGENTS.md` instead, which walks into sibling folders: in the CLI it listed
+   other repositories, in the app it scanned the whole Windows home folder (and
    noticed it: "Oops find .. broad user home"). It reads only file names, but
-   it leaves the project folder without being asked.
+   it goes far beyond the project. Not every session does it.
 7. **Test hygiene matters as much as the model.** Two of the four VS Code
    attempts were invalid (dirty file, wrong harness) and were only caught by
    reading the logs.
+8. **Four ways to use Mistral 5 for coding, all usable.** The extension gave
+   the cleanest T1 and works with repositories in WSL, which the desktop app
+   does not. For Cursor users it is the better choice than Vela, which only
+   gets Ask/Plan mode there. Vela remains useful for Mistral models inside VS
+   Code's own Agent mode, for local models behind the same endpoint, and as
+   the harness of this lab.
 
 ## Feedback for Mistral
 
-- `find ..` for `AGENTS.md` outside the project folder (CLI and app).
+- CLI and desktop app: look up `AGENTS.md` in the exact parent paths, as the
+  extension does, instead of `find ..`, which walks into sibling folders and
+  the whole home folder.
 - The desktop app does not accept repositories under `\\wsl.localhost\…`.
 - The CLI header says "Free" for preview models while the usage export lists
   the calls as billable.
+- Extension: the model menu starts with an outdated list (Medium 3.5, Large 4);
+  the first pick fails with "Unknown model" and only then the list refreshes.
 - On "add support for X" requests, Mistral 5 models follow the wording even
   when they know the API does not accept X.

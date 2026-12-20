@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.9 — 2026-12-21
+
+Documentation only.
+
+- Experiment 004: Mistral Vibe extension in Cursor (T1 5/5, best of the lab;
+  T6 5/5), model-menu glitch, and a fairer note on `AGENTS.md` lookups (exact
+  parent paths are the convention; `find ..` is the problem).
+- README: when to use Mistral's Vibe extension instead of Vela.
+
 ## 0.2.8 — 2026-12-20
 
 - An editor that leaves while the last bytes are still being flushed is logged

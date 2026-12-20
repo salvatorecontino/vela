@@ -14,6 +14,13 @@ Why it exists:
 - Clear logs: every request shows model, provider, latency, tokens, dropped
   fields and the real upstream error.
 
+Do you need it? Mistral's own **Vibe extension** for VS Code and Cursor gives
+Mistral 5 a full coding agent in its own panel; in Cursor it is the better
+choice (with Vela, Cursor only runs custom models in Ask/Plan mode). Use Vela
+if you want Mistral models inside **VS Code's own Agent mode** and chat, or
+Mistral and local models behind one endpoint. Comparison of all four ways in
+[experiment 004](docs/experiments/004-mistral-vibe.md).
+
 ## Requirements
 
 - Node.js 20+ (no npm install needed)
