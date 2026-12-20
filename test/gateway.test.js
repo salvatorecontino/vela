@@ -314,11 +314,22 @@ test('bench: Cursor-like request through Vela yields visible text and flattened 
 
 test('per-model params are applied, editor values win', async () => {
   calls.length = 0;
-  await post('/v1/chat/completions', { model: 'flash-low', temperature: 0.9, messages: [{ role: 'user', content: 'x' }] });
+  await post('/v1/chat/completions', { model: 'flash-low', reasoning_effort: 'high', messages: [{ role: 'user', content: 'x' }] });
   const b = calls.at(-1).body;
   assert.equal(b.model, 'mistral-5-0-flash');
+  assert.equal(b.reasoning_effort, 'high');
+});
+
+test('0.2.4: temperature is dropped when reasoning_effort is set (VS Code sends one)', async () => {
+  calls.length = 0;
+  await post('/v1/chat/completions', { model: 'flash-low', temperature: 0.1, top_p: 1, messages: [{ role: 'user', content: 'x' }] });
+  const b = calls.at(-1).body;
   assert.equal(b.reasoning_effort, 'low');
-  assert.equal(b.temperature, 0.9);
+  assert.equal('temperature' in b, false);
+  assert.equal(b.top_p, 1);
+  calls.length = 0;
+  await post('/v1/chat/completions', { model: 'mistral-5-flash', temperature: 0.1, messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(calls.at(-1).body.temperature, 0.1);
 });
 
 test('401s are logged with the reason', async () => {

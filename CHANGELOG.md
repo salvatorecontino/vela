@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 — 2026-12-20
+
+- VS Code (Copilot Chat, Custom Endpoint) works through Vela: the Mistral
+  dialect drops `temperature` when `reasoning_effort` is set, because Mistral
+  rejects it ("temperature is controlled by reasoning_effort") and VS Code
+  always sends one.
+
 ## 0.2.3 — 2026-12-20
 
 Fixes for the bugs Mistral models found in Vela during experiment 002.

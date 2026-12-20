@@ -40,6 +40,13 @@ export function adaptMistral(body) {
     else dropped.push(k);
   }
   if (Array.isArray(out.messages)) out.messages = out.messages.map(adaptMistralMessage);
+  // Reasoning models reject any temperature other than 1.0 when
+  // reasoning_effort is set ("temperature is controlled by reasoning_effort").
+  // VS Code sends one by default, so drop it.
+  if (out.reasoning_effort != null && out.temperature != null && out.temperature !== 1) {
+    delete out.temperature;
+    dropped.push('temperature');
+  }
   return { body: out, dropped };
 }
 
