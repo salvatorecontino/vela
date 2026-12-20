@@ -6,7 +6,7 @@ import { createServer } from '../src/server.js';
 
 const TOKEN = 'test-token';
 const calls = [];
-let mistral, ollama, gateway, base;
+let mistral, ollama, gateway, base, testConfig;
 
 function listen(server) {
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
@@ -23,6 +23,44 @@ function mockUpstream(name) {
         res.writeHead(422, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ detail: 'Extra inputs are not permitted' }));
       }
+      if (body?.model === 'stall' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'partial answer' } }] })}\n\n`);
+        return; // never ends
+      }
+      if (body?.model === 'broken' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'partial answer' } }] })}\n\n`);
+        setTimeout(() => res.socket.destroy(), 20);
+        return;
+      }
+      if (body?.model === 'drip' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        let n = 0;
+        const t = setInterval(() => {
+          if (res.destroyed) return clearInterval(t);
+          res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: `chunk${n} ` } }] })}\n\n`);
+          if (++n === 10) { clearInterval(t); res.end('data: [DONE]\n\n'); }
+        }, 50);
+        return;
+      }
+      if (body?.model === 'statusy' && body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (const piece of ['DO', 'NE\n', '\nHello ', 'world']) {
+          res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece } }] })}\n\n`);
+        }
+        res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+        return;
+      }
+      if (body?.model === 'statusy') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'REVIEW: diff proposto; sono in Ask mode.\n\nEcco il diff.' } }] }));
+      }
+      if (body?.model === 'plain-status') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'Il DONE del giorno' } }] })}\n\n`);
+        return res.end('data: [DONE]\n\n');
+      }
       if (body?.model === 'slow') {
         setTimeout(() => { if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); } }, 400);
         return;
@@ -32,6 +70,8 @@ function mockUpstream(name) {
         const tc = (i, name) => ({ index: i, id: `call_${i}`, type: 'function', function: { name, arguments: '{}' } });
         res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '', tool_calls: [tc(0, 'read_file')] } }] })}\n\n`);
         res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [tc(1, 'grep_search')] } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [tc(2, 'read_file')] } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 2, function: { arguments: '{"path":"x"}' } }] } }] })}\n\n`);
         res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`);
         return;
       }
@@ -85,6 +125,7 @@ before(async () => {
     providers: {
       mistral: { baseUrl: `http://127.0.0.1:${mPort}/v1/`, apiKeyEnv: 'TEST_MISTRAL_KEY', dialect: 'mistral' },
       ollama: { baseUrl: `http://127.0.0.1:${oPort}/v1`, dialect: 'openai' },
+      clean: { baseUrl: `http://127.0.0.1:${mPort}/v1`, dialect: 'mistral', stripStatusPrefix: true },
     },
     models: [
       { id: 'mistral-5-flash', provider: 'mistral', model: 'mistral-5-0-flash' },
@@ -93,10 +134,16 @@ before(async () => {
       { id: 'reasoner', provider: 'mistral' },
       { id: 'slow', provider: 'mistral' },
       { id: 'tooler', provider: 'mistral' },
+      { id: 'drip', provider: 'mistral' },
+      { id: 'stall', provider: 'mistral' },
+      { id: 'broken', provider: 'mistral' },
+      { id: 'statusy', provider: 'clean' },
+      { id: 'plain-status', provider: 'clean' },
       { id: 'flash-low', provider: 'mistral', model: 'mistral-5-0-flash', params: { reasoning_effort: 'low', temperature: 0.2 } },
     ],
     routes: [{ prefix: 'devstral-', provider: 'mistral' }],
   });
+  testConfig = config;
   gateway = createServer(config, { token: TOKEN, log: (l) => logs.push(l) });
   base = `http://127.0.0.1:${await listen(gateway)}`;
 });
@@ -124,7 +171,7 @@ test('health needs no token', async () => {
 test('lists configured models', async () => {
   const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${TOKEN}` } });
   const ids = (await r.json()).data.map((m) => m.id);
-  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'slow', 'tooler', 'flash-low']);
+  assert.deepEqual(ids, ['mistral-5-flash', 'local-coder', 'force-422', 'reasoner', 'slow', 'tooler', 'drip', 'stall', 'broken', 'statusy', 'plain-status', 'flash-low']);
 });
 
 test('routes to Mistral with its key and sanitizes the OpenAI body', async () => {
@@ -299,7 +346,7 @@ test('tool calls in the response are logged by name', async () => {
   const r = await post('/v1/chat/completions', { model: 'tooler', stream: true, messages: [{ role: 'user', content: 'x' }] });
   await r.text();
   await new Promise((r2) => setTimeout(r2, 20));
-  assert.match(logs.at(-1), /tool_calls=read_file,grep_search/);
+  assert.match(logs.at(-1), /tool_calls=read_file×2,grep_search/);
 });
 
 test('debug log names the tool results the editor sends back', async () => {
@@ -318,4 +365,93 @@ test('debug log names the tool results the editor sends back', async () => {
     });
     assert.ok(logs.some((l) => /\[vela:debug\] in .*tool_results=read_file,grep_search/.test(l)));
   } finally { delete process.env.VELA_DEBUG; }
+});
+
+test('0.2.3: non-object JSON bodies get a 400 and do not crash the gateway', async () => {
+  for (const raw of ['null', '[]', '42', '"x"']) {
+    const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: raw });
+    assert.equal(r.status, 400, raw);
+  }
+  const bad = await post('/v1/chat/completions', { model: 'mistral-5-flash', messages: 'hi' });
+  assert.equal(bad.status, 400);
+  const alive = await fetch(`${base}/health`);
+  assert.equal(alive.status, 200);
+});
+
+test('0.2.3: provider that never answers -> 504 after the upstream timeout', async () => {
+  const lines = [];
+  const g = createServer(testConfig, { token: TOKEN, log: (l) => lines.push(l), upstreamTimeoutMs: 100 });
+  const port = await listen(g);
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ model: 'slow', messages: [{ role: 'user', content: 'x' }] }),
+    });
+    assert.equal(r.status, 504);
+    assert.equal((await r.json()).error.code, 'upstream_timeout');
+    assert.match(lines.at(-1), /504 slow/);
+  } finally { g.close(); }
+});
+
+test('0.2.3: stream that goes silent -> error event to the editor after the idle timeout', async () => {
+  const lines = [];
+  const g = createServer(testConfig, { token: TOKEN, log: (l) => lines.push(l), streamIdleTimeoutMs: 150 });
+  const port = await listen(g);
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ model: 'stall', stream: true, messages: [{ role: 'user', content: 'x' }] }),
+    });
+    const text = await r.text();
+    assert.match(text, /partial answer/);
+    assert.match(text, /"type":"upstream_error"/);
+    assert.match(text, /"code":"upstream_timeout"/);
+    assert.ok(text.trim().endsWith('data: [DONE]'));
+    assert.match(lines.at(-1), /interrupted/);
+  } finally { g.close(); }
+});
+
+test('0.2.3: upstream dying mid-stream is reported to the editor, not cut silently', async () => {
+  const r = await post('/v1/chat/completions', { model: 'broken', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  const text = await r.text();
+  assert.match(text, /partial answer/);
+  assert.match(text, /"type":"upstream_error"/);
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.ok(logs.some((l) => /interrupted .*broken/.test(l) || /broken .*error=/.test(l)));
+});
+
+test('0.2.3: client leaving mid-stream is logged once as cancelled, never as success', async () => {
+  const before = logs.length;
+  const ac = new AbortController();
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: 'POST', signal: ac.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ model: 'drip', stream: true, messages: [{ role: 'user', content: 'x' }] }),
+  });
+  const reader = r.body.getReader();
+  await reader.read();
+  ac.abort();
+  await new Promise((r2) => setTimeout(r2, 700));
+  const mine = logs.slice(before).filter((l) => l.includes('drip'));
+  assert.equal(mine.length, 1, mine.join('\n'));
+  assert.match(mine[0], /cancelled by client/);
+});
+
+test('0.2.3: status prefixes ("DONE", "REVIEW: ...") are stripped when enabled, even split across chunks', async () => {
+  const r = await post('/v1/chat/completions', { model: 'statusy', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  const content = (await r.text()).split('\n').filter((l) => l.startsWith('data: {'))
+    .map((l) => JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
+  assert.equal(content, 'Hello world');
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.match(logs.at(-1), /\(status prefix\)/);
+
+  const j = await post('/v1/chat/completions', { model: 'statusy', messages: [{ role: 'user', content: 'x' }] });
+  assert.equal((await j.json()).choices[0].message.content, 'Ecco il diff.');
+});
+
+test('0.2.3: normal text that merely contains DONE is left alone', async () => {
+  const r = await post('/v1/chat/completions', { model: 'plain-status', stream: true, messages: [{ role: 'user', content: 'x' }] });
+  const content = (await r.text()).split('\n').filter((l) => l.startsWith('data: {'))
+    .map((l) => JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
+  assert.equal(content, 'Il DONE del giorno');
 });

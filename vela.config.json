@@ -3,7 +3,8 @@
     "mistral": {
       "baseUrl": "https://api.mistral.ai/v1",
       "apiKeyEnv": "MISTRAL_API_KEY",
-      "dialect": "mistral"
+      "dialect": "mistral",
+      "stripStatusPrefix": true
     },
     "ollama": {
       "baseUrl": "http://localhost:11434/v1",

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.3 — 2026-12-20
+
+Fixes for the bugs Mistral models found in Vela during experiment 002.
+
+- Non-object JSON bodies (`null`, arrays, numbers) and non-array `messages`
+  get a 400 instead of crashing the process; any unexpected error in a
+  request now returns a 500 and leaves the gateway running.
+- Upstream timeouts: 504 when the provider sends nothing for
+  `VELA_UPSTREAM_TIMEOUT_MS` (default 120 s); streams that go silent for
+  `VELA_STREAM_IDLE_TIMEOUT_MS` (default 120 s) are closed with an error event.
+- Mid-stream upstream failures are reported to the editor as an SSE error
+  event followed by `[DONE]`, instead of a silently truncated response.
+- Client disconnects: a `cancelled` flag guards every write; queued upstream
+  events are dropped; the request is logged exactly once as `cancelled by
+  client`, never as a success. A response `error` listener prevents
+  unhandled errors.
+- Backpressure: the upstream stream pauses when the editor's socket is full
+  and resumes on `drain`.
+- Logs count tool calls (`tool_calls=Read×3,Glob`) and tool results.
+- New provider option `stripStatusPrefix`: removes agent-style status lines
+  ("DONE", "REVIEW: …", "BLOCKED: …") at the start of answers, in streams
+  (even split across chunks) and JSON. Enabled for Mistral in the default config.
+- Experiment 002 Phase 2 results.
+
 ## 0.2.2 — 2026-12-19
 
 - Log rejected requests (401) with the reason (`no token` / `wrong token`).

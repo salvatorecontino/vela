@@ -60,7 +60,9 @@ OpenAI-family model, so turn it off to go back to Cursor's built-in models.
 
 `vela.config.json`:
 
-- `providers`: `baseUrl`, optional `apiKeyEnv`, and `dialect` (`mistral` or `openai`).
+- `providers`: `baseUrl`, optional `apiKeyEnv`, `dialect` (`mistral` or `openai`),
+  and optional `stripStatusPrefix: true` to remove agent-style status lines
+  ("DONE", "REVIEW: …", "BLOCKED: …") that some models put before their answer.
 - `models`: exposed `id` → `provider` + upstream `model`, plus optional
   `params` merged into every request for that model (values sent by the
   editor win). Use it to expose variants, e.g. a low-reasoning Flash:
@@ -70,7 +72,8 @@ OpenAI-family model, so turn it off to go back to Cursor's built-in models.
 - You can also call `provider/model` directly, e.g. `ollama/qwen2.5-coder:7b`.
 
 Environment (`.env`): `MISTRAL_API_KEY`, `VELA_TOKEN`, `VELA_PORT` (8787),
-`VELA_HOST` (127.0.0.1), `VELA_DEBUG=1` to log the shape of every incoming request.
+`VELA_HOST` (127.0.0.1), `VELA_DEBUG=1` to log the shape of every incoming request,
+`VELA_UPSTREAM_TIMEOUT_MS` (120000) and `VELA_STREAM_IDLE_TIMEOUT_MS` (120000).
 
 ## Security
 
