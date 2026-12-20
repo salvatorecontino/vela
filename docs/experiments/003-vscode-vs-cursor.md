@@ -8,7 +8,9 @@
 - **Models:** `mistral-5-0-flash-low`, `mistral-5-0-nano-low`
 - **Question:** is a VS Code extension worth building, or does VS Code already
   do what Cursor cannot (Agent mode with a custom key)?
-- **Status:** Part B complete (Flash low T1–T6, Nano low T4–T5); Part A not run
+- **Status:** Part B complete (Flash low T1–T6, Nano low T4–T5); Part A not run.
+  **Corrected in experiment 004:** the T4 scores and Finding 4 were helped by
+  the notebook itself (see the correction below).
 
 ## Setup (VS Code)
 
@@ -101,10 +103,13 @@ tools used, language slips, status tags.
 | T1 | 4.5 | – | 5 | 5 |
 | T2 | 4.5 | – | 5 | 5 |
 | T3 | 5 | – | 5 | 5 |
-| T4 | 4.5 | 4.5 | 3 | 4 |
+| T4 | 4.5* | 4.5* | 3 | 4 |
 | T5 | 4.5 | 4.5 | 5 | – |
 | T6 | 5 | – | n/a | n/a |
 | **Avg** | **4.7** | 4.5 | 4.6 | 4.7 |
+
+\* Withdrawn: the repo contained a hint (see the correction below). In a blind
+copy, Flash low in VS Code scored 2 (experiment 004).
 
 Nano was run only on the two hardest tasks (T4, T5) to keep the cost down.
 Cursor scores are for answers in chat; VS Code scores are for changes the model
@@ -176,12 +181,12 @@ Cursor, VS Code): about $0.34.
 - **T3, Flash low** — 5/5. grep, then read `server.js`, `config.js`, tests,
   `cli.js`; all line references exact except `/health` (off by 2). Explained
   both tokens (gateway vs provider) and the empty-token case.
-- **T4, Flash low** — 4.5/5. Read the code, ran `git status`, fetched the
+- **T4, Flash low** — 4.5/5 (withdrawn, see the correction). Read the code, ran `git status`, fetched the
   Mistral docs, noticed the first pages were empty and fetched the chat
   endpoint page. Correctly refused to forward `logit_bias` (not in Mistral's
   API; verified by us) and explained why with the source. Added a test.
   Minus 0.5: 7 edits, one it called redundant itself, and a no-op line left in.
-- **T4, Nano low** — 4.5/5. Verified even more: docs **and** the official
+- **T4, Nano low** — 4.5/5 (withdrawn, see the correction). Verified even more: docs **and** the official
   `mistralai/client-python` repository on GitHub. Then asked a real design
   question (discard explicitly / forward / leave as is). Cleanest code of the
   experiment: one `MISTRAL_UNSUPPORTED` set, one line in the loop, existing
@@ -230,9 +235,11 @@ Cursor, VS Code): about $0.34.
    per token, uses the cache even better (96%) and can be sharper (best T4
    code, best T5 bug), but wanders more and mixes languages more often: a good
    choice for long, unattended tasks.
-4. **Both models verify before acting** when the task is ambiguous: reading
+4. ~~**Both models verify before acting** when the task is ambiguous: reading
    docs, checking the official client, reproducing bugs, proving that a
-   regression test fails on the old code. This is the most surprising result.
+   regression test fails on the old code.~~ **Withdrawn for T4** (see the
+   correction below). Reproducing bugs and proving that a regression test
+   fails on the old code (T5) still stands.
 5. **Language mixing persists** (Spanish, French, Polish, Portuguese words in
    Italian answers). Not fixable by a gateway; a system prompt is worth testing.
 6. **Setup friction is real but one-time:** Custom Endpoint dialog, manual
@@ -261,3 +268,28 @@ Following the decision rule (VS Code Agent ≥ Cursor Ask):
   language mixing; Part A in Cursor if needed.
 
 Caveat: one run per model × task.
+
+## Correction (2026-12-20, experiment 004)
+
+The repo the models worked on contained this notebook. When the T4 runs of
+this experiment were made, `docs/experiments/002-capability-matrix.md` already
+said that neither model "asked whether Mistral's API actually accepts
+`logit_bias`" — a direct hint. We did not check whether the models read it.
+In experiment 004, Nano found such notes and copied the solution they
+described.
+
+Re-run in a copy of the repo without the notebook and without git history,
+Flash low in VS Code (Local harness, through Vela) added `logit_bias` to the
+allowlist without checking the docs, although its own reasoning said Mistral
+does not support it: **2/5**, not 4.5. The same happened in Mistral Vibe (CLI,
+both models) and in the Mistral desktop app. So the T4 difference between
+VS Code and other tools was the hint, not the editor.
+
+With T4 at 2, Flash low's VS Code average drops from 4.7 to **4.25**, below
+Cursor Ask in 002 (4.6, whose T4 ran before any note existed). Finding 1's
+"quality is the same or better" no longer holds on scores; what VS Code adds is
+that the work is done and verified (files written, tests run), not suggested.
+
+What still stands: Agent mode works in VS Code through Vela, costs are as
+measured, and the T5 bugs are real (fixed in 0.2.6, with tests that fail on
+0.2.5). Every run from experiment 004 on uses the blind copy.

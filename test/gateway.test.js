@@ -614,3 +614,50 @@ test('0.2.6: finish_reason split across chunks still counts as a normal end', as
   assert.match(lines.at(-1), /^\[vela\] 200 \|/);
   assert.match(lines.at(-1), /client closed after finish/);
 });
+
+// ---- 0.2.8 -------------------------------------------------------------
+
+test('0.2.8: a client that leaves before the flush completes is logged as cancelled, not 200', async () => {
+  const lines = [];
+  let upstream;
+  const handler = createHandler(testConfig, {
+    token: TOKEN, log: (l) => lines.push(l),
+    fetchImpl: async () => upstreamResponse(new ReadableStream({
+      start(c) {
+        upstream = c;
+        c.enqueue(new TextEncoder().encode(sse({ choices: [{ index: 0, delta: { content: 'hi' } }] })));
+      },
+    })),
+  });
+  const req = Object.assign(new EventEmitter(), {
+    method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  // Realistic flush: end() sets writableEnded at once, but writableFinished and
+  // 'finish' only when the bytes actually leave (here 30ms later, like a slow client
+  // with a full kernel buffer). Destroying the socket first means no flush, no 'finish'.
+  const res = Object.assign(new EventEmitter(), {
+    destroyed: false, writableEnded: false, writableFinished: false, headersSent: false,
+    writeHead() { this.headersSent = true; },
+    write() { return true; },
+    end() {
+      this.writableEnded = true;
+      this.flushTimer = setTimeout(() => {
+        if (this.destroyed) return;
+        this.writableFinished = true;
+        this.emit('finish');
+      }, 30);
+    },
+    destroy() { this.destroyed = true; clearTimeout(this.flushTimer); },
+  });
+  handler(req, res);
+  req.emit('data', Buffer.from(JSON.stringify({ model: 'mistral-5-flash', stream: true, messages: [] })));
+  req.emit('end');
+  for (let i = 0; i < 100 && !res.headersSent; i++) await new Promise((r) => setTimeout(r, 5));
+  upstream.close();                            // provider ends: the gateway calls res.end()
+  await new Promise((r) => setTimeout(r, 10));  // flush still pending
+  res.destroyed = true;                         // the editor goes away mid-flush
+  res.emit('close');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], /cancelled by client/);
+});

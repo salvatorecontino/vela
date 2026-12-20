@@ -267,7 +267,10 @@ export function createHandler(config, opts = {}) {
 
     if (!upstream.body) {
       res.end();
-      return finish();
+      // Log only once the response is flushed (see the 'end' handler below).
+      res.once('finish', finish);
+      res.once('close', finish);
+      return;
     }
 
     const normalize = provider.dialect === 'mistral' && upstream.ok;
@@ -317,7 +320,13 @@ export function createHandler(config, opts = {}) {
       } else {
         res.end();
       }
-      finish();
+      // Log the outcome only once the response has actually reached the client:
+      // 'finish' means the flush completed; a 'close' before that (the close
+      // handler above has already marked the request cancelled) means the editor
+      // went away mid-flush and must not be logged as a success.
+      clearTimeout(idleTimer);
+      res.once('finish', finish);
+      res.once('close', finish);
     });
     stream.on('error', (err) => {
       if (cancelled) return finish();

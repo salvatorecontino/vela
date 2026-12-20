@@ -128,6 +128,8 @@ Environment (`.env`): `MISTRAL_API_KEY`, `VELA_TOKEN`, `VELA_PORT` (8787),
 ## Experiments
 
 Every test run is documented in [`docs/experiments/`](docs/experiments/).
+Since experiment 004, tests run in a copy of the repo without the notebook:
+models read the repo, and the notebook would give them the answers.
 Windows + WSL setup: [`docs/setup-wsl.md`](docs/setup-wsl.md).
 
 ## Tests

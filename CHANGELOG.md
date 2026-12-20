@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.8 — 2026-12-20
+
+- An editor that leaves while the last bytes are still being flushed is logged
+  as `cancelled by client`, not `200`: the outcome is now logged on the
+  response's `finish` (flushed) or `close` (gone first) instead of right after
+  `res.end()`. Found, reproduced and fixed by Mistral Vibe CLI with Mistral 5
+  Flash in experiment 004; regression test fails on 0.2.7.
+- Experiment 004: Mistral Vibe (CLI and desktop app) on the 003 tasks, costs
+  from the usage export, and a blind-copy protocol after finding that the lab
+  notebook leaked answers into the tests.
+- Experiment 003 corrected: the T4 scores and "both models verify before
+  acting" are withdrawn (the repo contained a hint); a blind re-run scored 2/5.
+
 ## 0.2.7 — 2026-12-20
 
 Documentation only.
