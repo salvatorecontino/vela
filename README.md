@@ -78,7 +78,9 @@ Notes: VS Code runs on your machine, so `localhost` works without a tunnel
 attach files, or use Agent and say "don't change files". In a WSL window the
 Copilot harness refuses custom models even with
 `"chat.agentHost.byokModels.enabled": true`. Agent requests are large (21–80k
-input tokens each); see [experiment 003](docs/experiments/003-vscode-vs-cursor.md).
+input tokens each), but 91–96% of that is a repeated prefix billed at Mistral's
+cached rate: all VS Code runs of experiment 003 cost about $0.22 at list price.
+See [experiment 003](docs/experiments/003-vscode-vs-cursor.md).
 
 ## Cursor setup
 

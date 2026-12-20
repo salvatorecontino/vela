@@ -127,6 +127,23 @@ Every Agent request resends the system prompt, 57 tool definitions and the
 whole conversation (21k tokens at the start, up to 80k by the end). Web pages
 fetched by the model stay in the context for every later request.
 
+### Cache and money (Mistral usage export, 2026-12-20)
+
+VS Code runs only (today's export minus the morning export; totals match the
+Vela logs: ~2.8M input tokens for Flash, ~4.0M for Nano):
+
+| Model | Fresh input | Cached input | Output | Cached share | Cost | Without cache |
+|---|---|---|---|---|---|---|
+| Flash low | 259k | 2.52M | 45k | **90.7%** | $0.14 | $0.61 |
+| Nano low | 169k | 3.80M | 44k | **95.7%** | $0.08 | $0.43 |
+| **Total** | | | | | **$0.22** | $1.04 |
+
+Prices: Mistral 5 preview list prices per 1M tokens — Flash $0.21 input,
+$0.025 cached, $0.60 output; Nano exactly half ($0.105 / $0.0125 / $0.30).
+EU regional endpoints add 10%. The heaviest run (T5 Nano, ~2.9M input tokens)
+cost about 5 cents. All Mistral 5 traffic of experiments 002 and 003 (bench,
+Cursor, VS Code): about $0.34.
+
 ### Notes per run
 
 - **T1, Flash low (2026-12-20)** — 4.5/5. Planned 4 todos, installed
@@ -204,13 +221,15 @@ fetched by the model stay in the context for every later request.
    models only Ask/Plan; VS Code's Custom Endpoint gives them full Agent mode
    (edit files, run commands, fetch docs) with no tunnel. Quality is the same
    or better (Flash 4.7 vs 4.6), and the work is verified, not suggested.
-2. **The price is tokens and time.** Agent tasks cost 5–30× the input tokens of
-   the same question in Cursor Ask (T5 Nano: ~2.9M) and take minutes. The
-   prefix repeats, so the provider cache should absorb most of it: to confirm
-   with the next Mistral usage export.
-3. **Flash low is the default pick.** Faster and more focused. Nano is cheaper
-   per token and can be sharper (best T4 code, best T5 bug) but wanders more
-   and mixes languages more often.
+2. **Tokens and time are high, money is not.** Agent tasks send 5–30× the
+   input tokens of the same question in Cursor Ask (T5 Nano: ~2.9M) and take
+   minutes, but 91–96% of that input is a repeated prefix billed at the cached
+   rate. All VS Code runs of this experiment cost about $0.22 at list price
+   ($1.04 without the cache).
+3. **Flash low is the default pick.** Faster and more focused. Nano costs half
+   per token, uses the cache even better (96%) and can be sharper (best T4
+   code, best T5 bug), but wanders more and mixes languages more often: a good
+   choice for long, unattended tasks.
 4. **Both models verify before acting** when the task is ambiguous: reading
    docs, checking the official client, reproducing bugs, proving that a
    regression test fails on the old code. This is the most surprising result.
@@ -233,12 +252,12 @@ Following the decision rule (VS Code Agent ≥ Cursor Ask):
 - **Now:** a VS Code guide (done in the README), not an extension. The setup is
   a one-time JSON file; an extension would add maintenance for little gain.
 - **Publish** with the measured pitch: "Mistral 5 as a full coding agent in VS
-  Code, no tunnel, with a public lab notebook" — the experiments are the
-  differentiator.
+  Code, no tunnel, for cents per task, with a public lab notebook" — the
+  experiments are the differentiator.
 - **Build an extension only if** the Local harness is removed or the Copilot
   harness keeps refusing BYOK models: then a Language Model Chat Provider
   extension is the way to keep Mistral available.
-- **Next experiments:** cache share from the usage export; a "reply only in
-  Italian" system prompt against language mixing; Part A in Cursor if needed.
+- **Next experiments:** a "reply only in Italian" system prompt against
+  language mixing; Part A in Cursor if needed.
 
 Caveat: one run per model × task.

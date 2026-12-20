@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.7 — 2026-12-20
+
+Documentation only.
+
+- Experiment 003: cache share and cost from the Mistral usage export
+  (VS Code runs: 91–96% cached input, about $0.22 at list price).
+- README: cost note in the VS Code setup.
+
 ## 0.2.6 — 2026-12-20
 
 Four bugs found by Mistral models in experiment 003, each with a regression
